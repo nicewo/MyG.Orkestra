@@ -344,7 +344,7 @@
                             <TextBox x:Name="MessageInput" BorderThickness="0" Background="Transparent" Foreground="#E8E8EC"
                                      Padding="8,10" MinHeight="44" MaxHeight="120" TextWrapping="Wrap" AcceptsReturn="True"
                                      VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Center"
-                                     ToolTip="Mesajını yaz..." KeyDown="MessageInput_KeyDown"/>
+                                     ToolTip="Mesajını yaz..." PreviewKeyDown="MessageInput_PreviewKeyDown"/>
                             <Button x:Name="SendMessageButton" Grid.Column="1" Style="{StaticResource GoldButton}" VerticalAlignment="Bottom" Margin="8,0,0,0" Click="SendButton_Click">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="Gönder" VerticalAlignment="Center"/>
@@ -397,7 +397,7 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Text="BU AY" FontSize="10" FontWeight="SemiBold" Foreground="#92939F" Margin="2,24,0,12"/>
+                        <TextBlock Text="BU AY · API EŞDEĞERİ" FontSize="10" FontWeight="SemiBold" Foreground="#92939F" Margin="2,24,0,12"/>
                         <Border Style="{StaticResource CardBorder}">
                             <StackPanel>
                                 <TextBlock x:Name="MonthCostText" Text="$0.00" FontSize="15" FontWeight="SemiBold"/>

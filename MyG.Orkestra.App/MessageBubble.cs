@@ -104,7 +104,8 @@ internal sealed class MessageBubble : Border
         if (m.InputTokens is { } input)
             parts.Add(m.CachedTokens is > 0 ? $"{FormatTokens(input)} giriş ({FormatTokens(m.CachedTokens.Value)} önbellek)" : $"{FormatTokens(input)} giriş");
         if (m.OutputTokens is { } output) parts.Add($"{FormatTokens(output)} çıkış");
-        if (m.CostUsd is { } cost) parts.Add(cost.ToString("$0.0000", CultureInfo.InvariantCulture));
+        if (m.CostUsd is { } cost)
+            parts.Add("≈" + cost.ToString("$0.0000", CultureInfo.InvariantCulture) + (m.Backend == "API" ? "" : " API eşdeğeri"));
         if (m.DurationSeconds is { } sec) parts.Add($"{sec.ToString("0.0", CultureInfo.InvariantCulture)} sn");
         return string.Join("  ·  ", parts);
     }

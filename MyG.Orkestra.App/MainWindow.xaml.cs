@@ -290,11 +290,17 @@ public partial class MainWindow : Window
 
     private async void SendButton_Click(object sender, RoutedEventArgs e) => await SendOrStopAsync();
 
-    private async void MessageInput_KeyDown(object sender, KeyEventArgs e)
+    /// <summary>
+    /// Enter: gönder, Shift+Enter: yeni satır. PreviewKeyDown kullanılır; çok satırlı TextBox Enter'ı KeyDown'dan
+    /// önce kendisi işleyip yeni satır eklediği için KeyDown'a hiç ulaşmaz (eski sürümde yalnızca Ctrl+Enter gönderiyordu).
+    /// </summary>
+    private async void MessageInput_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        if (e.Key is not (Key.Enter or Key.Return) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             return;
         e.Handled = true;
+        if (_isSending)
+            return; // Yanıt sürerken Enter durdurmasın; durdurmak için buton kullanılır.
         await SendOrStopAsync();
     }
 
@@ -656,7 +662,8 @@ public partial class MainWindow : Window
         }
 
         MonthDetailText.Text = $"{Line(ProviderIds.Claude)}\n{Line(ProviderIds.OpenAi)}\n" +
-                               "Tutar, Claude CLI'nin bildirdiği API eşdeğeri maliyettir; Codex maliyet bildirmez.";
+                               "Bu tutar senden çekilmez: istekler API'den yapılsaydı ne tutacağını gösterir (Claude CLI bildirir). " +
+                               "Abonelikte Claude'un aylık programatik kullanım kredisinden düşer; Codex maliyet bildirmez.";
     }
 
     private void SaveSessions()
