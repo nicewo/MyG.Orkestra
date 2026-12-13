@@ -4,8 +4,10 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using MyG.Orkestra.App.Services;
 using MyG.Orkestra.Core;
 using MyG.Orkestra.Providers;
+using MyG.Orkestra.Providers.Cli;
 
 namespace MyG.Orkestra.App;
 
@@ -24,12 +26,15 @@ public sealed class SettingsWindow : Window
     private readonly TextBox _budget = new();
 
     /// <summary>Diskteki ayarların taze kopyası üzerinde çalışılır; Kaydet'e basılmadan hiçbir şey değişmez.</summary>
-    public SettingsWindow() : this(OrkSettings.Load())
+    public SettingsWindow(UpdateService? updates = null) : this(OrkSettings.Load(), updates)
     {
     }
 
-    /// <summary>Ekran görüntüsü aracı demo ayarla açabilsin diye (bkz. AssemblyInfo InternalsVisibleTo).</summary>
-    internal SettingsWindow(OrkSettings settings)
+    /// <summary>Bu pencereden bir CLI kuruldu/güncellendiyse true (ana pencere sağlayıcıları yeniden denetler).</summary>
+    public bool CliChanged { get; private set; }
+
+    /// <summary>Ekran görüntüsü aracı demo ayarla açabilsin diye (bkz. csproj InternalsVisibleTo).</summary>
+    internal SettingsWindow(OrkSettings settings, UpdateService? updates = null)
     {
         _settings = settings;
 
@@ -70,6 +75,37 @@ public sealed class SettingsWindow : Window
         root.Children.Add(Hint("Her istekte sohbetin son N mesajı gönderilir. Küçük sayı = daha az token.", new Thickness(220, -4, 0, 10)));
         root.Children.Add(Row("Claude CLI istek başı bütçe ($)", _budget));
         root.Children.Add(Hint("Tek bir isteğin aşamayacağı API eşdeğeri tutar (--max-budget-usd). 0 = sınırsız.", new Thickness(220, -4, 0, 10)));
+
+        root.Children.Add(new TextBlock { Text = "CLI araçları", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 6) });
+        root.Children.Add(Hint("Abonelik modu için gereken programlar. Eksikse uygulama açılışta kendisi kurar; buradan elle kurup güncelleyebilirsin. " +
+                               "Claude Code resmi betikle kurulur ve kendini günceller. Codex, OpenAI'nin npm'deki Windows paketinden " +
+                               "SHA-512 doğrulamasıyla Orkestra klasörüne kurulur (Node.js gerekmez), günde bir yeni sürüm denetlenir.", new Thickness(0, 0, 0, 10)));
+        root.Children.Add(CliRow(ProviderIds.Claude));
+        root.Children.Add(CliRow(ProviderIds.OpenAi));
+
+        var versionText = new TextBlock { FontSize = 12, Foreground = Palette.Brush("#C4C4CD"), VerticalAlignment = VerticalAlignment.Center };
+        var updateStatus = new TextBlock { FontSize = 12, Foreground = Palette.Muted, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        var checkUpdates = MakeButton("Güncellemeleri denetle", gold: false);
+        root.Children.Add(new TextBlock { Text = "Sürüm ve güncelleme", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 8) });
+        versionText.Text = updates is null
+            ? "MyG Orkestra"
+            : $"MyG Orkestra v{updates.CurrentVersion} · MYG TECH" + (updates.IsInstalled ? "" : "  (geliştirme derlemesi)");
+        root.Children.Add(versionText);
+        var updateRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        updateRow.Children.Add(checkUpdates);
+        updateRow.Children.Add(updateStatus);
+        root.Children.Add(updateRow);
+        root.Children.Add(Hint("Yeni sürümler GitHub Releases'ten açılışta denetlenir ve arka planda indirilir; üst çubuktaki yeşil butonla ya da program kapanınca kurulur.",
+            new Thickness(0, 8, 0, 0)));
+        checkUpdates.IsEnabled = updates is not null;
+        checkUpdates.Click += async (_, _) =>
+        {
+            checkUpdates.IsEnabled = false;
+            updateStatus.Text = "Denetleniyor…";
+            var (_, message) = await updates!.CheckAndDownloadAsync();
+            updateStatus.Text = message;
+            checkUpdates.IsEnabled = true;
+        };
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         var save = MakeButton("Kaydet", gold: true);
@@ -113,6 +149,69 @@ public sealed class SettingsWindow : Window
         {
             MessageBox.Show(this, "Ayarlar kaydedilemedi: " + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    /// <summary>Bir CLI'nin durum satırı ve "Kur / güncelle" butonu.</summary>
+    private Grid CliRow(string providerId)
+    {
+        var setup = ProviderFactory.SetupFor(providerId);
+        var status = new TextBlock { FontSize = 12, Foreground = Palette.Muted, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        var button = MakeButton("Kur / güncelle", gold: false);
+
+        string? Exe() => providerId == ProviderIds.Claude
+            ? CliProcess.Locate("claude", _settings.Claude.CliPath, ClaudeCliProvider.KnownLocations())
+            : CliProcess.Locate("codex", _settings.OpenAi.CliPath, CodexCliProvider.KnownLocations());
+
+        async Task RefreshAsync()
+        {
+            var health = await setup.CheckAsync(Exe());
+            status.Foreground = health.State == CliState.Ready ? Palette.Green : health.State == CliState.NotLoggedIn ? Palette.AmberText : Palette.Muted;
+            status.Text = health.State == CliState.Ready ? $"Kurulu ve girişli · {health.Summary}" : health.Summary;
+        }
+
+        button.Click += async (_, _) =>
+        {
+            button.IsEnabled = false;
+            var progress = new Progress<string>(t => { status.Foreground = Palette.AmberText; status.Text = t; });
+            try
+            {
+                if (providerId == ProviderIds.Claude && Exe() is { } claude)
+                {
+                    // Claude Code kendi güncelleyicisini kullanır.
+                    status.Text = "claude update çalışıyor…";
+                    var (_, output) = await Task.Run(() => CliRunner.RunAsync(claude, ["update"], ProviderFactory.WorkDirectory, TimeSpan.FromMinutes(5)));
+                    status.Text = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "Tamam";
+                }
+                else
+                {
+                    await Task.Run(() => setup.InstallAsync(progress));
+                }
+                CliChanged = true;
+                await RefreshAsync();
+            }
+            catch (Exception ex)
+            {
+                status.Foreground = Palette.Red;
+                status.Text = ex.Message;
+            }
+            finally
+            {
+                button.IsEnabled = true;
+            }
+        };
+
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.Children.Add(new TextBlock { Text = setup.Name, FontSize = 12, Foreground = Palette.Brush("#C4C4CD"), VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(button, 1);
+        grid.Children.Add(button);
+        Grid.SetColumn(status, 2);
+        grid.Children.Add(status);
+        status.Text = "Denetleniyor…";
+        Loaded += async (_, _) => await RefreshAsync();
+        return grid;
     }
 
     // ------------------------------------------------------------------ Yardımcılar

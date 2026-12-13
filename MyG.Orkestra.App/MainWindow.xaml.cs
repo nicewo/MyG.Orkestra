@@ -6,8 +6,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using MyG.Orkestra.App.Services;
 using MyG.Orkestra.Core;
 using MyG.Orkestra.Providers;
+using MyG.Orkestra.Providers.Cli;
 
 namespace MyG.Orkestra.App;
 
@@ -23,6 +25,10 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _cts;
     private bool _isSending;
     private bool _syncingToolbar;
+    private readonly UpdateService _updates = new();
+    /// <summary>Kurulum / giriş sürerken sağlayıcı kartında gösterilen ilerleme metni.</summary>
+    private readonly Dictionary<string, string> _setupProgress = [];
+    private readonly HashSet<string> _autoInstallTried = [];
 
     public MainWindow()
     {
@@ -40,7 +46,12 @@ public partial class MainWindow : Window
 
         if (warning is not null)
             Loaded += (_, _) => MessageBox.Show(this, warning, "MyG Orkestra", MessageBoxButton.OK, MessageBoxImage.Warning);
-        Closing += (_, _) => _cts?.Cancel();
+        Loaded += MainWindow_Loaded;
+        Closing += (_, _) =>
+        {
+            _cts?.Cancel();
+            _updates.ApplyOnExit();
+        };
     }
 
     // ------------------------------------------------------------------ Sağlayıcılar
@@ -56,12 +67,174 @@ public partial class MainWindow : Window
         foreach (var (id, status) in await Task.WhenAll(checks))
             _status[id] = status;
         UpdateProviderCards();
+        AutoInstallMissing();
+    }
+
+    // ------------------------------------------------------------------ CLI kurulumu ve giriş
+
+    /// <summary>Abonelik (CLI) seçili ama programı kurulu olmayan sağlayıcıları açılışta bir kez otomatik kurar.</summary>
+    private void AutoInstallMissing()
+    {
+        foreach (var (id, status) in _status.ToList())
+        {
+            if (status.Action == ProviderAction.Install && _providers.TryGetValue(id, out var p) && p.Backend != "API"
+                && _autoInstallTried.Add(id))
+                _ = InstallCliAsync(id, loginAfter: true);
+        }
+    }
+
+    private async Task InstallCliAsync(string id, bool loginAfter)
+    {
+        if (_setupProgress.ContainsKey(id)) return;
+        var setup = ProviderFactory.SetupFor(id);
+        _setupProgress[id] = $"{setup.Name} kuruluyor…";
+        UpdateProviderCards();
+        var progress = new Progress<string>(text =>
+        {
+            _setupProgress[id] = text;
+            UpdateProviderCards();
+        });
+
+        try
+        {
+            // İndirme ve paket açma arayüzü dondurmasın diye arka planda.
+            await Task.Run(() => setup.InstallAsync(progress));
+        }
+        catch (Exception ex)
+        {
+            _setupProgress.Remove(id);
+            _status[id] = new ProviderStatus(false, $"{setup.Name} kurulamadı: {ex.Message}", ProviderAction.Install);
+            UpdateProviderCards();
+            return;
+        }
+
+        _setupProgress.Remove(id);
+        await RecheckAsync(id);
+        StatusBarText.Text = $"{setup.Name} kuruldu.";
+        if (loginAfter && _status.GetValueOrDefault(id)?.Action == ProviderAction.Login)
+            await LoginAsync(id);
+    }
+
+    private async Task LoginAsync(string id)
+    {
+        if (!_providers.TryGetValue(id, out var provider) || CliExecutable(provider) is not { } exe) return;
+        var setup = ProviderFactory.SetupFor(id);
+        try
+        {
+            setup.StartLogin(exe);
+        }
+        catch (Exception ex)
+        {
+            _status[id] = new ProviderStatus(false, "Giriş penceresi açılamadı: " + ex.Message, ProviderAction.Login);
+            UpdateProviderCards();
+            return;
+        }
+
+        _setupProgress[id] = id == ProviderIds.Claude
+            ? "Açılan pencerede Claude aboneliğinle giriş yap (tarayıcı açılır)…"
+            : "Açılan pencerede ChatGPT hesabınla giriş yap (tarayıcı açılır)…";
+        UpdateProviderCards();
+
+        // Giriş tamamlanana kadar (en fazla 10 dk) birkaç saniyede bir denetle.
+        var until = DateTime.Now.AddMinutes(10);
+        while (DateTime.Now < until && IsLoaded)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            if (!_providers.TryGetValue(id, out var current)) break;
+            var status = await current.CheckAsync();
+            if (status.Ready)
+            {
+                _status[id] = status;
+                StatusBarText.Text = $"{current.DisplayName} girişi tamam.";
+                break;
+            }
+        }
+        _setupProgress.Remove(id);
+        UpdateProviderCards();
+    }
+
+    private async Task RecheckAsync(string id)
+    {
+        if (!_providers.TryGetValue(id, out var provider)) return;
+        _status[id] = await provider.CheckAsync();
+        UpdateProviderCards();
+    }
+
+    private static string? CliExecutable(IOrkProvider provider) => provider switch
+    {
+        ClaudeCliProvider c => c.Executable,
+        CodexCliProvider c => c.Executable,
+        _ => null
+    };
+
+    private async void ProviderAction_Click(object sender, RoutedEventArgs e)
+    {
+        var id = sender == ClaudeActionButton ? ProviderIds.Claude : ProviderIds.OpenAi;
+        switch (_status.GetValueOrDefault(id)?.Action)
+        {
+            case ProviderAction.Install:
+                await InstallCliAsync(id, loginAfter: true);
+                break;
+            case ProviderAction.Login:
+                await LoginAsync(id);
+                break;
+            default:
+                _status.Remove(id);
+                UpdateProviderCards();
+                await RecheckAsync(id);
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------ Güncelleme
+
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        // Açılışta sessizce denetle; indirildiyse başlıkta buton çıkar.
+        var (ready, _) = await _updates.CheckAndDownloadAsync();
+        if (ready)
+            ShowUpdateReady();
+        await UpdateManagedCodexAsync();
+    }
+
+    /// <summary>Orkestra'nın kurduğu Codex'i günde en fazla bir kez denetler, yeni sürüm varsa arka planda kurar.</summary>
+    private async Task UpdateManagedCodexAsync()
+    {
+        var setup = new CodexSetup();
+        if (setup.ManagedExecutable is null) return;
+        var stamp = Path.Combine(setup.InstallRoot, "son-denetim.txt");
+        try
+        {
+            if (File.Exists(stamp) && DateTime.Now - File.GetLastWriteTime(stamp) < TimeSpan.FromHours(20)) return;
+            AtomicFile.WriteAllText(stamp, DateTime.Now.ToString("O"));
+            var (available, latest) = await Task.Run(() => setup.CheckForUpdateAsync());
+            if (!available) return;
+            await Task.Run(() => setup.InstallAsync(new Progress<string>()));
+            StatusBarText.Text = $"Codex güncellendi ({latest.Replace("-" + CodexSetup.PlatformTag, "")}).";
+        }
+        catch (Exception ex) when (ex is IOException or System.Net.Http.HttpRequestException or InvalidOperationException or TaskCanceledException)
+        {
+            // İnternet yoksa veya paket doğrulanamazsa mevcut sürümle devam edilir.
+        }
+    }
+
+    private void ShowUpdateReady()
+    {
+        UpdateReadyButton.Content = $"v{_updates.PendingVersion} hazır · Yeniden başlat";
+        UpdateReadyButton.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateReady_Click(object sender, RoutedEventArgs e)
+    {
+        _cts?.Cancel();
+        SaveSessions();
+        _updates.ApplyAndRestart();
     }
 
     private void UpdateProviderCards()
     {
-        UpdateCard(ProviderIds.Claude, ClaudeDot, ClaudeBackendText, ClaudeDetailText);
-        UpdateCard(ProviderIds.OpenAi, GptDot, GptBackendText, GptDetailText);
+        UpdateCard(ProviderIds.Claude, ClaudeDot, ClaudeBackendText, ClaudeDetailText, ClaudeActionButton);
+        UpdateCard(ProviderIds.OpenAi, GptDot, GptBackendText, GptDetailText, GptActionButton);
 
         var ready = _status.Count(s => s.Value.Ready);
         TopStatusText.Text = _providers.Count == 0
@@ -72,8 +245,16 @@ public partial class MainWindow : Window
         TopStatusText.Foreground = ok ? Palette.Green : Palette.AmberText;
     }
 
-    private void UpdateCard(string id, System.Windows.Shapes.Ellipse dot, TextBlock backend, TextBlock detail)
+    private void UpdateCard(string id, System.Windows.Shapes.Ellipse dot, TextBlock backend, TextBlock detail, Button action)
     {
+        action.Visibility = Visibility.Collapsed;
+        if (_setupProgress.TryGetValue(id, out var progressText))
+        {
+            dot.Fill = Palette.Amber;
+            detail.Text = progressText;
+            return;
+        }
+
         if (!_providers.TryGetValue(id, out var provider))
         {
             dot.Fill = Palette.Off;
@@ -89,12 +270,20 @@ public partial class MainWindow : Window
             detail.Text = $"Model: {provider.ModelLabel} · kontrol ediliyor…";
             return;
         }
-        dot.Fill = status.Ready ? Palette.Green : Palette.Red;
+        dot.Fill = status.Ready ? Palette.Green : status.Action == ProviderAction.Login ? Palette.Amber : Palette.Red;
         detail.Text = status.Ready
             ? $"Model: {provider.ModelLabel} · {status.Summary}"
-            : $"{status.Summary}. " + (provider.Backend == "API"
-                ? "Ayarlar'dan API anahtarı ekle."
-                : id == ProviderIds.Claude ? "Kurulum: irm https://claude.ai/install.ps1 | iex" : "Kurulum: npm install -g @openai/codex");
+            : provider.Backend == "API" ? $"{status.Summary}. Ayarlar'dan API anahtarı ekle." : status.Summary + ".";
+        if (!status.Ready && provider.Backend != "API")
+        {
+            action.Content = status.Action switch
+            {
+                ProviderAction.Install => "Otomatik kur",
+                ProviderAction.Login => "Giriş yap",
+                _ => "Tekrar dene"
+            };
+            action.Visibility = Visibility.Visible;
+        }
     }
 
     // ------------------------------------------------------------------ Gönderme
@@ -498,12 +687,15 @@ public partial class MainWindow : Window
             StatusBarText.Text = "Ayarları açmadan önce yanıtın bitmesini bekle veya durdur.";
             return;
         }
-        var window = new SettingsWindow { Owner = this };
-        if (window.ShowDialog() == true)
+        var window = new SettingsWindow(_updates) { Owner = this };
+        var saved = window.ShowDialog() == true;
+        if (_updates.PendingVersion is not null)
+            ShowUpdateReady();
+        if (saved || window.CliChanged)
         {
             _settings = OrkSettings.Load();
             await RefreshProvidersAsync();
-            StatusBarText.Text = "Ayarlar kaydedildi.";
+            if (saved) StatusBarText.Text = "Ayarlar kaydedildi.";
         }
     }
 

@@ -20,6 +20,10 @@ public static class ProviderFactory
             : new CodexCliProvider(s, WorkDirectory);
     }
 
+    /// <summary>İlgili CLI'nin kurulum/giriş yardımcısı.</summary>
+    public static ICliSetup SetupFor(string providerId) =>
+        providerId == ProviderIds.Claude ? new ClaudeSetup() : new CodexSetup();
+
     /// <summary>Ayarlarda açık olan sağlayıcılar.</summary>
     public static Dictionary<string, IOrkProvider> CreateAll(OrkSettings settings) =>
         ProviderIds.All.Where(id => settings.For(id).Enabled)

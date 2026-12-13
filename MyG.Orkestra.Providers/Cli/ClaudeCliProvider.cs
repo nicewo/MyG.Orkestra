@@ -27,26 +27,8 @@ public sealed class ClaudeCliProvider(ProviderSettings settings, double maxBudge
 
     public string? Executable => CliProcess.Locate("claude", settings.CliPath, KnownLocations());
 
-    public async Task<ProviderStatus> CheckAsync(CancellationToken cancellationToken = default)
-    {
-        var exe = Executable;
-        if (exe is null)
-            return new(false, "claude bulunamadı");
-        try
-        {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(15));
-            var psi = CliProcess.CreateStartInfo(exe, ["--version"], workDirectory);
-            string? version = null;
-            await foreach (var line in CliProcess.RunLinesAsync(psi, "", cts.Token))
-                version ??= line.Trim();
-            return new(true, version is null ? "hazır" : version.Replace("(Claude Code)", "").Trim());
-        }
-        catch (Exception ex)
-        {
-            return new(false, "çalışmadı: " + ex.Message);
-        }
-    }
+    public async Task<ProviderStatus> CheckAsync(CancellationToken cancellationToken = default) =>
+        (await new ClaudeSetup().CheckAsync(Executable, cancellationToken)).ToStatus();
 
     public IReadOnlyList<string> BuildArguments(string systemPromptFile)
     {

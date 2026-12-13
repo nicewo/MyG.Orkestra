@@ -40,19 +40,19 @@ Görüntüler uydurma demo veriyle üretilmiştir (`tools\screenshots.ps1`); ger
 
 ## Kurulum
 
-Gereksinimler: Windows 10/11, .NET 10 SDK, Visual Studio 2026 (.NET masaüstü iş yükü) isteğe bağlı.
+**[Son sürümü indir (Releases)](https://github.com/nicewo/MyG.Orkestra/releases/latest)** → `MyG.Orkestra-win-Setup.exe` dosyasını çalıştır.
+Yönetici yetkisi gerekmez; program kendini otomatik günceller (açılışta denetler, üst çubuktaki yeşil butonla ya da kapanınca kurar).
 
-Abonelikle kullanmak için CLI'leri kurup bir kez giriş yap (PowerShell):
+Abonelikle kullanmak için ayrıca bir şey kurman gerekmez:
 
-```powershell
-irm https://claude.ai/install.ps1 | iex
-npm install -g @openai/codex
-claude
-codex login
-```
+- **Claude Code** eksikse ilk açılışta Anthropic'in resmi betiğiyle (`irm https://claude.ai/install.ps1 | iex`) kendiliğinden kurulur.
+  Betik indirdiği dosyanın SHA-256'sını doğrular; Claude Code kendini güncel tutar.
+- **Codex CLI** eksikse OpenAI'nin npm'de yayınladığı Windows paketi (`@openai/codex@<sürüm>-win32-x64`) indirilir, SHA-512 ile
+  doğrulanır ve `%LOCALAPPDATA%\MyGTech\Orkestra\araclar\codex` altına açılır. Node.js gerekmez; günde bir yeni sürüm denetlenir.
+- Kurulumdan sonra resmi giriş penceresi (`claude auth login`, `codex login`) kendiliğinden açılır; tarayıcıda aboneliğinle giriş yaparsın.
+  Giriş tamamlanınca sağ paneldeki kart yeşile döner. Elle kurmak/güncellemek için: **Ayarlar → CLI araçları**.
 
-`claude` ilk açılışta tarayıcıda abonelik girişini ister; giriş bitince `/exit` ile çık.
-API ile kullanmak için anahtarı uygulamada **Ayarlar** penceresinden gir.
+API ile kullanmak için anahtarı **Ayarlar** penceresinden gir.
 
 ### Abonelik kullanımı hakkında
 
@@ -62,6 +62,8 @@ API ile kullanmak için anahtarı uygulamada **Ayarlar** penceresinden gir.
 - Sağlayıcıların abonelik koşulları değişebilir; güncel koşulları kendi hesabından kontrol et.
 
 ## Derleme, test, çalıştırma
+
+Gereksinimler: Windows 10/11, .NET 10 SDK (veya daha yeni).
 
 ```powershell
 dotnet build .\MyG.Orkestra.slnx
@@ -82,6 +84,12 @@ MyG.Orkestra/
 
 Veriler: `%LOCALAPPDATA%\MyGTech\Orkestra\` altında `chats.json` (geçmiş), `settings.json` (ayarlar, anahtarlar şifreli),
 `cli-calisma\` (CLI'lerin çalıştığı boş klasör).
+
+## Sürüm yayınlama
+
+`main`'e uygulama dosyalarını değiştiren her push'ta GitHub Actions paketi Velopack ile üretip `v1.0.<çalıştırma no>` adıyla
+Release olarak yayınlar (`.github/workflows/build.yml`). Yalnız README/docs/tools değişikliklerinde release çıkmaz.
+Elle yayın: Actions → build → Run workflow.
 
 ## Yol haritası
 

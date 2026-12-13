@@ -30,7 +30,10 @@ public sealed record ProviderEvent(ProviderEventKind Kind, string Text = "")
     public static ProviderEvent ModelName(string text) => new(ProviderEventKind.Model, text);
 }
 
-public sealed record ProviderStatus(bool Ready, string Summary);
+/// <summary>Sağlayıcıyı hazır hale getirmek için kullanıcıya sunulacak adım.</summary>
+public enum ProviderAction { None, Install, Login }
+
+public sealed record ProviderStatus(bool Ready, string Summary, ProviderAction Action = ProviderAction.None);
 
 /// <summary>
 /// Orkestra'daki her yapay zekâ sağlayıcısının ortak arayüzü. Arkada abonelik CLI'si

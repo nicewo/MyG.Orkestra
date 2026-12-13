@@ -19,6 +19,8 @@ public sealed class CodexCliProvider(ProviderSettings settings, string workDirec
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (CodexSetup.FindManaged(CodexSetup.DefaultInstallRoot) is { } managed)
+            yield return managed;                                          // Orkestra'nın kendi kurduğu
         yield return Path.Combine(appData, "npm", "codex.cmd");
         yield return Path.Combine(home, ".local", "bin", "codex.exe");
         yield return Path.Combine(home, ".local", "bin", "codex");
@@ -26,26 +28,8 @@ public sealed class CodexCliProvider(ProviderSettings settings, string workDirec
 
     public string? Executable => CliProcess.Locate("codex", settings.CliPath, KnownLocations());
 
-    public async Task<ProviderStatus> CheckAsync(CancellationToken cancellationToken = default)
-    {
-        var exe = Executable;
-        if (exe is null)
-            return new(false, "codex bulunamadı");
-        try
-        {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(15));
-            var psi = CliProcess.CreateStartInfo(exe, ["--version"], workDirectory);
-            string? version = null;
-            await foreach (var line in CliProcess.RunLinesAsync(psi, "", cts.Token))
-                version ??= line.Trim();
-            return new(true, version?.Replace("codex-cli", "codex").Trim() ?? "hazır");
-        }
-        catch (Exception ex)
-        {
-            return new(false, "çalışmadı: " + ex.Message);
-        }
-    }
+    public async Task<ProviderStatus> CheckAsync(CancellationToken cancellationToken = default) =>
+        (await new CodexSetup().CheckAsync(Executable, cancellationToken)).ToStatus();
 
     public IReadOnlyList<string> BuildArguments()
     {
