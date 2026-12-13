@@ -40,6 +40,9 @@ public sealed class CodexCliProvider(ProviderSettings settings, string workDirec
             "--color", "never",
             "--skip-git-repo-check",
             "--ephemeral",
+            // Kullanıcının ~/.codex/config.toml'u (ör. API dönemi kalma model = "gpt-5.5") Orkestra'yı etkilemesin;
+            // giriş bilgisi yine CODEX_HOME'dan okunur. Model gerekirse Ayarlar'daki CLI modeliyle verilir.
+            "--ignore-user-config",
             "--sandbox", "read-only",
             "--cd", workDirectory
         };
