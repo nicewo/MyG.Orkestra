@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace MyG.JARVIS.App;
+namespace MyG.Orkestra.App;
 
 public sealed class PowerShellTerminalWindow : Window
 {
@@ -18,7 +18,7 @@ public sealed class PowerShellTerminalWindow : Window
 
     public PowerShellTerminalWindow()
     {
-        Title = "MyG JARVIS · PowerShell";
+        Title = "MyG Orkestra · PowerShell";
         Width = 1050;
         Height = 720;
         MinWidth = 760;
@@ -137,7 +137,7 @@ public sealed class PowerShellTerminalWindow : Window
             _process.BeginErrorReadLine();
             _process.StandardInput.AutoFlush = true;
             _status.Text = "PowerShell açık · komutlar onayından sonra çalışır";
-            AppendOutput("MyG JARVIS PowerShell terminali hazır.");
+            AppendOutput("MyG Orkestra PowerShell terminali hazır.");
             AppendOutput("Çalıştırmadan önce komutun ne yaptığını kontrol et. Yönetici yetkisi otomatik verilmez.");
         }
         catch (Exception ex)

@@ -8,16 +8,16 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using MyG.JARVIS.App.Services;
+using MyG.Orkestra.App.Services;
 
-namespace MyG.JARVIS.App;
+namespace MyG.Orkestra.App;
 
 public partial class MainWindow : Window
 {
     private readonly List<ChatSession> _sessions = [];
     private readonly string _historyPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MyGTech", "JARVIS", "chats.json");
+        "MyGTech", "Orkestra", "chats.json");
     private OpenAiChatService _openAi = new();
     private ChatSession _currentSession = null!;
     private bool _isSending;
@@ -49,7 +49,7 @@ public partial class MainWindow : Window
             ApiStatusText.Text = "OPENAI HAZIR";
             ApiStatusText.Foreground = new SolidColorBrush(Color.FromRgb(116, 196, 132));
             MessageBox.Show("OpenAI bağlantısı test edildi ve anahtar kaydedildi. Artık sohbet ekranından mesaj gönderebilirsin.",
-                "MyG JARVIS", MessageBoxButton.OK, MessageBoxImage.Information);
+                "MyG Orkestra", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -131,7 +131,7 @@ public partial class MainWindow : Window
         try
         {
             var conversation = _currentSession.Messages
-                .Where(m => m.Sender is "SEN" or "JARVIS")
+                .Where(m => m.Sender is "SEN" or "ORKESTRA" or "JARVIS")
                 .Select(m => (Role: m.IsUser ? "user" : "assistant", Text: m.Text))
                 .ToList();
 
@@ -139,7 +139,7 @@ public partial class MainWindow : Window
 
             _currentSession.Messages.Add(new ChatMessage
             {
-                Sender = "JARVIS",
+                Sender = "ORKESTRA",
                 Text = answer,
                 IsUser = false
             });
@@ -322,7 +322,7 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(
                 $"Sohbet geçmişi okunamadı. Yeni bir oturumla devam edilecek.\n\n{ex.Message}",
-                "MyG JARVIS",
+                "MyG Orkestra",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         }
@@ -346,7 +346,7 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(
                 $"Sohbet geçmişi diske kaydedilemedi.\n\n{ex.Message}",
-                "MyG JARVIS",
+                "MyG Orkestra",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         }

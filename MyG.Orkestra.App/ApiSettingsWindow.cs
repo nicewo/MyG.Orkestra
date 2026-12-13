@@ -3,9 +3,9 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using MyG.JARVIS.App.Services;
+using MyG.Orkestra.App.Services;
 
-namespace MyG.JARVIS.App;
+namespace MyG.Orkestra.App;
 
 public sealed class ApiSettingsWindow : Window
 {
@@ -17,7 +17,7 @@ public sealed class ApiSettingsWindow : Window
 
     public ApiSettingsWindow()
     {
-        Title = "MyG JARVIS · OpenAI API";
+        Title = "MyG Orkestra · OpenAI API";
         Width = 560;
         Height = 360;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -28,7 +28,7 @@ public sealed class ApiSettingsWindow : Window
 
         var root = new StackPanel { Margin = new Thickness(26) };
         root.Children.Add(new TextBlock { Text = "OpenAI API bağlantısı", FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
-        root.Children.Add(new TextBlock { Text = "API anahtarını yapıştır. JARVIS bağlantıyı test edecek ve sonucu burada gösterecek.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("#92939F"), Margin = new Thickness(0, 0, 0, 18) });
+        root.Children.Add(new TextBlock { Text = "API anahtarını yapıştır. Orkestra bağlantıyı test edecek ve sonucu burada gösterecek.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("#92939F"), Margin = new Thickness(0, 0, 0, 18) });
         root.Children.Add(new TextBlock { Text = "API KEY", Foreground = Brush("#E7A94B"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 7) });
         _keyBox.Password = Environment.GetEnvironmentVariable("OPENAI_API_KEY") ?? "";
         _keyBox.Padding = new Thickness(12);
@@ -80,7 +80,7 @@ public sealed class ApiSettingsWindow : Window
             Environment.SetEnvironmentVariable("OPENAI_API_KEY", key, EnvironmentVariableTarget.Process);
             ValidatedApiKey = key;
             _status.Foreground = Brush("#74C484");
-            _status.Text = "Bağlantı başarılı! API anahtarı kaydedildi. JARVIS sohbeti kullanıma hazır.";
+            _status.Text = "Bağlantı başarılı! API anahtarı kaydedildi. Orkestra sohbeti kullanıma hazır.";
             DialogResult = true;
         }
         catch (Exception ex)

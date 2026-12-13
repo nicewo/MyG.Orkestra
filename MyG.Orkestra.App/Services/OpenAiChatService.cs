@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace MyG.JARVIS.App.Services;
+namespace MyG.Orkestra.App.Services;
 
 internal sealed class OpenAiChatService
 {
@@ -22,7 +22,7 @@ internal sealed class OpenAiChatService
     public OpenAiChatService()
     {
         _apiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY") ?? string.Empty;
-        _model = Environment.GetEnvironmentVariable("MYG_JARVIS_OPENAI_MODEL") ?? "gpt-6-astra";
+        _model = (Environment.GetEnvironmentVariable("MYG_ORKESTRA_OPENAI_MODEL") ?? Environment.GetEnvironmentVariable("MYG_JARVIS_OPENAI_MODEL")) ?? "gpt-6-astra";
     }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_apiKey);
@@ -32,7 +32,7 @@ internal sealed class OpenAiChatService
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         request.Content = new StringContent(
-            JsonSerializer.Serialize(new { model = Environment.GetEnvironmentVariable("MYG_JARVIS_OPENAI_MODEL") ?? "gpt-6-astra", input = "Yanıt olarak yalnızca OK yaz." }),
+            JsonSerializer.Serialize(new { model = (Environment.GetEnvironmentVariable("MYG_ORKESTRA_OPENAI_MODEL") ?? Environment.GetEnvironmentVariable("MYG_JARVIS_OPENAI_MODEL")) ?? "gpt-6-astra", input = "Yanıt olarak yalnızca OK yaz." }),
             Encoding.UTF8, "application/json");
         using var response = await HttpClient.SendAsync(request, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -55,7 +55,7 @@ internal sealed class OpenAiChatService
             new
             {
                 role = "developer",
-                content = "Sen MyG JARVIS'sin; Türkçe konuşan, teknik konularda yetkin, açık ve pratik bir kişisel asistansın. Bilmediğin şeyleri uydurma. Bu aşamada bilgisayarda işlem yapma yetkin yok; yalnızca sohbet yanıtı ver."
+                content = "Sen MyG Orkestra'sın; Türkçe konuşan, teknik konularda yetkin, açık ve pratik bir kişisel asistansın. Bilmediğin şeyleri uydurma. Bu aşamada bilgisayarda işlem yapma yetkin yok; yalnızca sohbet yanıtı ver."
             }
         };
 

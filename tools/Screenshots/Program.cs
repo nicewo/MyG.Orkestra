@@ -4,12 +4,12 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using MyG.JARVIS.App;
+using MyG.Orkestra.App;
 
 namespace MYG.Screenshots;
 
 /// <summary>
-/// MyG JARVIS ekran görüntüleri. Kullanım: MyG.JARVIS.Screenshots.exe &lt;çıktı klasörü&gt;
+/// MyG Orkestra ekran görüntüleri. Kullanım: MyG.Orkestra.Screenshots.exe &lt;çıktı klasörü&gt;
 /// Hiçbir yapay zekâ sağlayıcısına istek atılmaz, gerçek API anahtarı görüntülenmez; sohbetler, görev ve
 /// sağlayıcı bilgileri uydurmadır. Sohbet geçmişi dosyasına yazılmaz (kaydetme metotları çağrılmaz).
 /// </summary>
@@ -22,7 +22,7 @@ internal static class Program
     {
         var outDir = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine("docs", "screenshots"));
         // MainWindow kurucusu geçmiş dosyası yoksa boş bir oturum kaydeder; araç oluşturduysa sonunda siler.
-        var historyDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyGTech", "JARVIS");
+        var historyDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyGTech", "Orkestra");
         var historyFile = Path.Combine(historyDir, "chats.json");
         var historyExisted = File.Exists(historyFile);
         var dirExisted = Directory.Exists(historyDir);
@@ -76,7 +76,7 @@ internal static class Program
             Field<PasswordBox>(settings, "_keyBox").Password = "sk-demo-0000000000000000"; // uydurma; gerçek anahtar silinir
             var status = Field<TextBlock>(settings, "_status");
             status.Foreground = new SolidColorBrush(Color.FromRgb(116, 196, 132));
-            status.Text = "Bağlantı başarılı! API anahtarı kaydedildi. JARVIS sohbeti kullanıma hazır.";
+            status.Text = "Bağlantı başarılı! API anahtarı kaydedildi. Orkestra sohbeti kullanıma hazır.";
             var settingsHost = Shot.Adopt(settings, 560, 300);
             Console.WriteLine("adım: görüntü alınıyor");
             Shot.Save(settingsHost, Path.Combine(outDir, "03-api-ayarlari.png"));
@@ -100,7 +100,7 @@ internal static class Program
         foreach (var (user, text) in chat)
         {
             var m = Activator.CreateInstance(messageType)!;
-            messageType.GetProperty("Sender")!.SetValue(m, user ? "SEN" : "JARVIS");
+            messageType.GetProperty("Sender")!.SetValue(m, user ? "SEN" : "ORKESTRA");
             messageType.GetProperty("Text")!.SetValue(m, text);
             messageType.GetProperty("IsUser")!.SetValue(m, user);
             messages.Add(m);
@@ -138,7 +138,7 @@ internal static class Demo
 
     public static readonly (bool, string)[] PolicyChat =
     [
-        (true, "JARVIS'in hangi araçları hangi izinle çalıştırabileceğini özetle."),
+        (true, "Orkestra'nın hangi araçları hangi izinle çalıştırabileceğini özetle."),
         (false, "Araç izin politikası (taslak):\n\n• Dosya okuma: çalışma klasörü içinde serbest\n• Dosya yazma: her işlemde kullanıcı onayı\n• Git: yalnızca durum ve fark okuma serbest; commit ve push kapalı\n• PowerShell: varsayılan KAPALI; açıldığında her komut onaya düşer\n• Ağ ve donanım erişimi: kapalı"),
         (true, "PowerShell için sadece listeleme komutlarına izin ver, silme ve kurulum komutları hep reddedilsin."),
         (false, "Anlaşıldı. Önerilen kural:\n\n• İzinli: Get-ChildItem, Get-Content, Get-Date\n• Reddedilen: Remove-Item, Install-*, Set-ExecutionPolicy, ağ komutları\n• Diğer her şey: kullanıcı onayı\n\nKuralı etkinleştirmeden önce onayına sunuyorum."),

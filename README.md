@@ -1,16 +1,16 @@
 <div align="center">
-  <a href="https://myusufgultekin.web.app/"><img src="./assets/myg-project-banner.svg" alt="MYG JARVIS — MYG Tech" width="100%"></a>
+  <a href="https://myusufgultekin.web.app/"><img src="./assets/myg-project-banner.svg" alt="MYG ORKESTRA — MYG Tech" width="100%"></a>
   <p><img src="https://img.shields.io/badge/C%23-.NET_10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white" alt=".NET 10"> <img src="https://img.shields.io/badge/WPF-DESKTOP-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="WPF"> <img src="https://img.shields.io/badge/AI-AGENTS-7C3AED?style=for-the-badge" alt="AI agents"></p>
   <p><a href="https://myusufgultekin.web.app/">MYG TECH</a> · <a href="https://github.com/nicewo">GitHub Profile</a></p>
 </div>
 
 ---
 
-﻿# MyG JARVIS
+﻿# MyG Orkestra
 
 **Your local AI agent for Windows.**
 
-MyG JARVIS is a modular desktop assistant designed to connect AI models with controlled local computer operations.
+MyG Orkestra is a modular desktop assistant designed to connect AI models with controlled local computer operations.
 
 The goal is to build an assistant that can understand natural-language instructions, plan tasks, work with development tools, execute bounded operations, inspect results, and recover from errors.
 
@@ -28,15 +28,15 @@ The goal is to build an assistant that can understand natural-language instructi
 ## Architecture
 
 ```text
-MyG.JARVIS/
-├── MyG.JARVIS.slnx
-├── MyG.JARVIS.App/
-├── MyG.JARVIS.Core/
-├── MyG.JARVIS.Agents/
-├── MyG.JARVIS.Providers/
-├── MyG.JARVIS.LocalAgent/
-├── MyG.JARVIS.Infrastructure/
-├── MyG.JARVIS.Tests/
+MyG.Orkestra/
+├── MyG.Orkestra.slnx
+├── MyG.Orkestra.App/
+├── MyG.Orkestra.Core/
+├── MyG.Orkestra.Agents/
+├── MyG.Orkestra.Providers/
+├── MyG.Orkestra.LocalAgent/
+├── MyG.Orkestra.Infrastructure/
+├── MyG.Orkestra.Tests/
 ├── README.md
 ├── LICENSE
 └── .gitignore
@@ -85,13 +85,13 @@ Görüntüler uydurma demo veriyle üretilmiştir (`tools\screenshots.ps1`); ger
 ## Build
 
 ```powershell
-dotnet build .\MyG.JARVIS.slnx
+dotnet build .\MyG.Orkestra.slnx
 ```
 
 ## Run
 
 ```powershell
-dotnet run --project .\MyG.JARVIS.App\MyG.JARVIS.App.csproj
+dotnet run --project .\MyG.Orkestra.App\MyG.Orkestra.App.csproj
 ```
 
 ## License
@@ -100,4 +100,4 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE).
 
 ---
 
-**MyGTech · MyG JARVIS**
+**MyGTech · MyG Orkestra**

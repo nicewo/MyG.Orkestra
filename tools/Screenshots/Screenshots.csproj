@@ -9,11 +9,11 @@
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>MyG.JARVIS.Screenshots</AssemblyName>
+    <AssemblyName>MyG.Orkestra.Screenshots</AssemblyName>
     <RootNamespace>MYG.Screenshots</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\MyG.JARVIS.App\MyG.JARVIS.App.csproj" />
+    <ProjectReference Include="..\..\MyG.Orkestra.App\MyG.Orkestra.App.csproj" />
   </ItemGroup>
 </Project>

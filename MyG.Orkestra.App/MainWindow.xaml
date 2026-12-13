@@ -1,8 +1,8 @@
-<Window x:Class="MyG.JARVIS.App.MainWindow"
+<Window x:Class="MyG.Orkestra.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="MyG JARVIS"
+        Title="MyG Orkestra"
         WindowStyle="None"
         ResizeMode="CanResize"
         Width="1440" Height="900"
@@ -11,7 +11,7 @@
         Background="#101114"
         Foreground="#E8E8EC"
         FontFamily="Segoe UI"
-        Icon="Assets/MyG.JARVIS.ico">
+        Icon="Assets/MyG.Orkestra.ico">
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="0"
@@ -133,7 +133,7 @@
                         <TextBlock Text="J" Foreground="#E7A94B" FontSize="23" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="MyG JARVIS" FontSize="17" FontWeight="Bold" Foreground="#F2F2F4"/>
+                        <TextBlock Text="MyG Orkestra" FontSize="17" FontWeight="Bold" Foreground="#F2F2F4"/>
                         <TextBlock Text="PERSONAL AI SYSTEM" FontSize="9" Foreground="#92939F" Margin="1,2,0,0"/>
                     </StackPanel>
                 </StackPanel>
@@ -262,7 +262,7 @@
                     <StackPanel Grid.Row="4">
                         <Border Height="1" Background="#303139" Margin="0,0,0,14"/>
                         <TextBlock Text="MyGTech" Foreground="#E7A94B" FontWeight="SemiBold" FontSize="12"/>
-                        <TextBlock Text="JARVIS · DEV BUILD" Foreground="#777984" FontSize="9" Margin="0,5,0,0"/>
+                        <TextBlock Text="ORKESTRA · DEV BUILD" Foreground="#777984" FontSize="9" Margin="0,5,0,0"/>
                     </StackPanel>
                 </Grid>
             </Border>

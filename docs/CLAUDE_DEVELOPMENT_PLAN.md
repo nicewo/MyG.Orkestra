@@ -1,7 +1,7 @@
-# MyG JARVIS — Claude Development Plan
+# MyG Orkestra — Claude Development Plan
 
 **Audit first. No code changes until the audit and roadmap are approved.**
-Repository: nicewo/MyG.JARVIS
+Repository: nicewo/MyG.Orkestra
 ## Mission
 Make this repository reproducible, stable, maintainable and accurately documented. Preserve existing useful behavior; avoid speculative rewrites.
 ## Phase 0: Audit only

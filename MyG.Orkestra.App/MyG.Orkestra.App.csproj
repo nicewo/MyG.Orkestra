@@ -6,12 +6,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <ApplicationIcon>Assets\MyG.JARVIS.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\MyG.Orkestra.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
-    <None Remove="Assets\MyG.JARVIS.ico" />
-    <Resource Include="Assets\MyG.JARVIS.ico" />
+    <None Remove="Assets\MyG.Orkestra.ico" />
+    <Resource Include="Assets\MyG.Orkestra.ico" />
   </ItemGroup>
 
 </Project>
