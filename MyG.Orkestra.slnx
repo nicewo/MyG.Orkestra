@@ -1,3 +1,6 @@
 <Solution>
   <Project Path="MyG.Orkestra.App/MyG.Orkestra.App.csproj" />
+  <Project Path="MyG.Orkestra.Core/MyG.Orkestra.Core.csproj" />
+  <Project Path="MyG.Orkestra.Providers/MyG.Orkestra.Providers.csproj" />
+  <Project Path="MyG.Orkestra.Tests/MyG.Orkestra.Tests.csproj" />
 </Solution>

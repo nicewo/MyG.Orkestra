@@ -1,0 +1,99 @@
+using System.Text.Json.Serialization;
+
+namespace MyG.Orkestra.Core;
+
+/// <summary>Sağlayıcı kimlikleri. Sohbet geçmişinde mesajın yazarı olarak saklanır.</summary>
+public static class ProviderIds
+{
+    public const string User = "user";
+    public const string Claude = "claude";
+    public const string OpenAi = "openai";
+    public const string System = "system";
+
+    public static readonly IReadOnlyList<string> All = [Claude, OpenAi];
+
+    public static string DisplayName(string id) => id switch
+    {
+        Claude => "Claude",
+        OpenAi => "GPT",
+        User => "Sen",
+        _ => id
+    };
+}
+
+/// <summary>Bir oturumun mesajları kime ve hangi sırayla gönderdiği.</summary>
+public enum ChatMode
+{
+    /// <summary>Mesaj sadece seçili modele gider.</summary>
+    Tekli,
+    /// <summary>Aynı mesaj iki modele paralel gider, cevaplar yan yana gösterilir.</summary>
+    Karsilastir,
+    /// <summary>Önce seçili model cevaplar, ardından diğeri onun cevabını da görerek ekler/düzeltir.</summary>
+    Orkestra
+}
+
+/// <summary>Sağlayıcıdan bağımsız sohbet mesajı.</summary>
+public sealed class OrkMessage
+{
+    /// <summary>"user", "claude", "openai" veya "system" (hata/bilgi).</summary>
+    public string Author { get; set; } = "";
+    public string? Model { get; set; }
+    /// <summary>"Abonelik (CLI)" veya "API".</summary>
+    public string? Backend { get; set; }
+    public string Text { get; set; } = "";
+    public DateTime Time { get; set; } = DateTime.Now;
+    public bool IsError { get; set; }
+    /// <summary>Aynı kullanıcı mesajına verilen cevaplar aynı tur kimliğini taşır.</summary>
+    public string? TurnId { get; set; }
+    /// <summary>Karşılaştır modunda paralel üretilen cevaplar (yan yana çizilir).</summary>
+    public bool Parallel { get; set; }
+    public long? InputTokens { get; set; }
+    public long? OutputTokens { get; set; }
+    public long? CachedTokens { get; set; }
+    public double? CostUsd { get; set; }
+    public double? DurationSeconds { get; set; }
+
+    // --- Eski (MyG JARVIS / ilk Orkestra) kayıt biçimi; sadece okumada kullanılır ---
+    [JsonPropertyName("Sender"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacySender { get; set; }
+
+    [JsonPropertyName("IsUser"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyIsUser { get; set; }
+
+    [JsonIgnore] public bool IsUser => Author == ProviderIds.User;
+    [JsonIgnore] public bool IsAssistant => Author is ProviderIds.Claude or ProviderIds.OpenAi;
+
+    /// <summary>Eski biçimle kaydedilmiş mesajı yeni alanlara taşır.</summary>
+    public void Normalize()
+    {
+        if (string.IsNullOrEmpty(Author))
+        {
+            if (LegacyIsUser == true)
+                Author = ProviderIds.User;
+            else if (LegacySender is "BAĞLANTI HATASI")
+            {
+                Author = ProviderIds.System;
+                IsError = true;
+            }
+            else
+            {
+                // Eski sürüm yalnızca OpenAI API ile konuşuyordu ("ORKESTRA" / "JARVIS").
+                Author = ProviderIds.OpenAi;
+                Backend ??= "API";
+            }
+        }
+        LegacySender = null;
+        LegacyIsUser = null;
+    }
+}
+
+public sealed class OrkSession
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Title { get; set; } = "Yeni sohbet";
+    public ChatMode Mode { get; set; } = ChatMode.Orkestra;
+    /// <summary>Tekli modda konuşan, Orkestra modunda ilk konuşan model.</summary>
+    public string Primary { get; set; } = ProviderIds.Claude;
+    public DateTime Created { get; set; } = DateTime.Now;
+    public List<OrkMessage> Messages { get; set; } = [];
+}
