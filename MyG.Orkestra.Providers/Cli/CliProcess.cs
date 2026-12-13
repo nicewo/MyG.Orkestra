@@ -42,6 +42,8 @@ public static class CliProcess
 
     public static ProcessStartInfo CreateStartInfo(string executable, IEnumerable<string> args, string workingDirectory)
     {
+        // Çalışma klasörü yoksa Windows süreci "Dizin adı geçersiz" hatasıyla başlatmaz.
+        Directory.CreateDirectory(workingDirectory);
         var isBatch = executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)
                       || executable.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
 

@@ -193,6 +193,20 @@ public class CliProviderIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Durum_kontrolu_calisma_klasoru_yokken_de_calisir()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Sahte betik bash ile yazıldı.");
+        var exe = FakeCli("claude", """
+            #!/bin/bash
+            echo "2.1.346 (Claude Code)"
+            """);
+        var missing = Path.Combine(_dir, "henuz", "yok");
+        var status = await new ClaudeCliProvider(new ProviderSettings { CliPath = exe }, 0, missing).CheckAsync(TestContext.Current.CancellationToken);
+        Assert.True(status.Ready, status.Summary);
+        Assert.Equal("2.1.346", status.Summary);
+    }
+
+    [Fact]
     public void Cmd_tirnaklama()
     {
         Assert.Equal("\"\"", CliProcess.QuoteForCmd(""));
