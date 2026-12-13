@@ -114,9 +114,11 @@ public sealed class PowerShellTerminalWindow : Window
         if (_process is { HasExited: false }) return;
         try
         {
+            // PowerShell 7 (pwsh) varsa o kullanılır; yoksa Windows PowerShell 5.1.
+            var pwsh = MyG.Orkestra.Providers.Cli.CliProcess.Locate("pwsh", null);
             var psi = new ProcessStartInfo
             {
-                FileName = "powershell.exe",
+                FileName = pwsh ?? "powershell.exe",
                 Arguments = "-NoLogo -NoProfile -ExecutionPolicy RemoteSigned -Command -",
                 UseShellExecute = false,
                 RedirectStandardInput = true,
@@ -124,6 +126,7 @@ public sealed class PowerShellTerminalWindow : Window
                 RedirectStandardError = true,
                 CreateNoWindow = true,
                 WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                StandardInputEncoding = new UTF8Encoding(false),
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
             };
@@ -136,7 +139,9 @@ public sealed class PowerShellTerminalWindow : Window
             _process.BeginOutputReadLine();
             _process.BeginErrorReadLine();
             _process.StandardInput.AutoFlush = true;
-            _status.Text = "PowerShell açık · komutlar onayından sonra çalışır";
+            // Çıktı UTF-8 okunuyor; PowerShell'in de UTF-8 yazması gerekir (yoksa Türkçe karakterler bozulur).
+            _process.StandardInput.WriteLine("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $OutputEncoding = [Text.UTF8Encoding]::new($false)");
+            _status.Text = (pwsh is null ? "Windows PowerShell 5.1" : "PowerShell 7") + " açık · her komut onayından sonra çalışır";
             AppendOutput("MyG Orkestra PowerShell terminali hazır.");
             AppendOutput("Çalıştırmadan önce komutun ne yaptığını kontrol et. Yönetici yetkisi otomatik verilmez.");
         }

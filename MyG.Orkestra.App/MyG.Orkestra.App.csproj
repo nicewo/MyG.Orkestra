@@ -6,8 +6,15 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationIcon>Assets\MyG.Orkestra.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MyG.Orkestra.Providers\MyG.Orkestra.Providers.csproj" />
+    <!-- Yalnızca tools/Screenshots demo ayarla ayarlar penceresini açabilsin diye -->
+    <InternalsVisibleTo Include="MyG.Orkestra.Screenshots" />
+  </ItemGroup>
 
   <ItemGroup>
     <None Remove="Assets\MyG.Orkestra.ico" />

@@ -1,68 +1,518 @@
-using System;
-using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
-using System.Linq;
-using System.Text.Json;
-using System.Threading.Tasks;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using MyG.Orkestra.App.Services;
+using MyG.Orkestra.Core;
+using MyG.Orkestra.Providers;
 
 namespace MyG.Orkestra.App;
 
 public partial class MainWindow : Window
 {
-    private readonly List<ChatSession> _sessions = [];
-    private readonly string _historyPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MyGTech", "Orkestra", "chats.json");
-    private OpenAiChatService _openAi = new();
-    private ChatSession _currentSession = null!;
+    private readonly SessionStore _store = SessionStore.CreateDefault();
+    private readonly List<OrkSession> _sessions = [];
+    private readonly Dictionary<OrkMessage, MessageBubble> _bubbles = [];
+    private OrkSettings _settings = OrkSettings.Load();
+    private Dictionary<string, IOrkProvider> _providers = [];
+    private readonly Dictionary<string, ProviderStatus> _status = [];
+    private OrkSession _current = null!;
+    private CancellationTokenSource? _cts;
     private bool _isSending;
+    private bool _syncingToolbar;
 
     public MainWindow()
     {
         InitializeComponent();
-        ApiStatusText.Text = _openAi.IsConfigured ? "OPENAI HAZIR" : "API ANAHTARI GEREKLİ";
-        ApiStatusText.Foreground = new SolidColorBrush(
-            _openAi.IsConfigured ? Color.FromRgb(116, 196, 132) : Color.FromRgb(201, 165, 108));
-        LoadSessions();
 
+        var (sessions, warning) = _store.Load();
+        _sessions.AddRange(sessions);
         if (_sessions.Count == 0)
-            CreateSession();
+            _sessions.Add(NewSession());
+        _current = _sessions[0];
 
-        _currentSession = _sessions[0];
-        RenderCurrentSession();
-        RenderSessionList();
+        RenderAll();
+        _ = RefreshProvidersAsync();
         MessageInput.Focus();
+
+        if (warning is not null)
+            Loaded += (_, _) => MessageBox.Show(this, warning, "MyG Orkestra", MessageBoxButton.OK, MessageBoxImage.Warning);
+        Closing += (_, _) => _cts?.Cancel();
     }
 
-    private async void ApiSettingsButton_Click(object sender, RoutedEventArgs e)
+    // ------------------------------------------------------------------ Sağlayıcılar
+
+    private async Task RefreshProvidersAsync()
     {
-        var settings = new ApiSettingsWindow { Owner = this };
-        settings.ShowDialog();
-        if (settings.ValidatedApiKey is not null)
+        _providers = ProviderFactory.CreateAll(_settings);
+        _status.Clear();
+        UpdateProviderCards();
+        UpdateToolbar();
+
+        var checks = _providers.Values.Select(async p => (p.Id, Status: await p.CheckAsync()));
+        foreach (var (id, status) in await Task.WhenAll(checks))
+            _status[id] = status;
+        UpdateProviderCards();
+    }
+
+    private void UpdateProviderCards()
+    {
+        UpdateCard(ProviderIds.Claude, ClaudeDot, ClaudeBackendText, ClaudeDetailText);
+        UpdateCard(ProviderIds.OpenAi, GptDot, GptBackendText, GptDetailText);
+
+        var ready = _status.Count(s => s.Value.Ready);
+        TopStatusText.Text = _providers.Count == 0
+            ? "SAĞLAYICI KAPALI"
+            : _status.Count < _providers.Count ? "KONTROL EDİLİYOR" : $"{ready}/{_providers.Count} SAĞLAYICI HAZIR";
+        var ok = _providers.Count > 0 && ready == _providers.Count;
+        TopStatusDot.Fill = ok ? Palette.Green : Palette.Amber;
+        TopStatusText.Foreground = ok ? Palette.Green : Palette.AmberText;
+    }
+
+    private void UpdateCard(string id, System.Windows.Shapes.Ellipse dot, TextBlock backend, TextBlock detail)
+    {
+        if (!_providers.TryGetValue(id, out var provider))
         {
-            _openAi = new OpenAiChatService();
-            ApiStatusText.Text = "OPENAI HAZIR";
-            ApiStatusText.Foreground = new SolidColorBrush(Color.FromRgb(116, 196, 132));
-            MessageBox.Show("OpenAI bağlantısı test edildi ve anahtar kaydedildi. Artık sohbet ekranından mesaj gönderebilirsin.",
-                "MyG Orkestra", MessageBoxButton.OK, MessageBoxImage.Information);
+            dot.Fill = Palette.Off;
+            backend.Text = "KAPALI";
+            detail.Text = "Ayarlar'dan açılabilir.";
+            return;
+        }
+
+        backend.Text = provider.Backend == "API" ? "API" : "ABONELİK";
+        if (!_status.TryGetValue(id, out var status))
+        {
+            dot.Fill = Palette.Off;
+            detail.Text = $"Model: {provider.ModelLabel} · kontrol ediliyor…";
+            return;
+        }
+        dot.Fill = status.Ready ? Palette.Green : Palette.Red;
+        detail.Text = status.Ready
+            ? $"Model: {provider.ModelLabel} · {status.Summary}"
+            : $"{status.Summary}. " + (provider.Backend == "API"
+                ? "Ayarlar'dan API anahtarı ekle."
+                : id == ProviderIds.Claude ? "Kurulum: irm https://claude.ai/install.ps1 | iex" : "Kurulum: npm install -g @openai/codex");
+    }
+
+    // ------------------------------------------------------------------ Gönderme
+
+    private async void SendButton_Click(object sender, RoutedEventArgs e) => await SendOrStopAsync();
+
+    private async void MessageInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            return;
+        e.Handled = true;
+        await SendOrStopAsync();
+    }
+
+    private async Task SendOrStopAsync()
+    {
+        if (_isSending)
+        {
+            _cts?.Cancel();
+            return;
+        }
+
+        var text = MessageInput.Text.Trim();
+        if (text.Length == 0)
+            return;
+
+        var session = _current;
+        var (mentions, cleanText) = MentionParser.Parse(text);
+        var plan = TurnPlanner.Plan(session.Mode, session.Primary, mentions, _providers.Keys.ToList());
+
+        if (session.Messages.Count == 0)
+            session.Title = CreateTitle(cleanText);
+
+        var turnId = Guid.NewGuid().ToString("N");
+        session.Messages.Add(new OrkMessage { Author = ProviderIds.User, Text = text, TurnId = turnId });
+        MessageInput.Clear();
+
+        if (plan.Order.Count == 0)
+        {
+            session.Messages.Add(new OrkMessage
+            {
+                Author = ProviderIds.System, IsError = true, TurnId = turnId,
+                Text = "Açık bir yapay zekâ sağlayıcısı yok. Ayarlar'dan Claude veya GPT'yi etkinleştir."
+            });
+            SaveSessions();
+            RenderAll();
+            return;
+        }
+
+        SetSending(true);
+        try
+        {
+            if (plan.Parallel)
+            {
+                // İstekler, cevap balonları eklenmeden önce hazırlanır (boş balon geçmişe girmesin).
+                var jobs = plan.Order.Select(id => (Provider: _providers[id],
+                    Request: HistoryBuilder.BuildFor(id, session.Messages, session.Mode, _settings.MaxHistoryMessages),
+                    Message: NewReply(id, turnId, parallel: true))).ToList();
+                session.Messages.AddRange(jobs.Select(j => j.Message));
+                RenderChat();
+                await Task.WhenAll(jobs.Select(j => RunProviderAsync(j.Provider, j.Request, j.Message, _cts!.Token)));
+            }
+            else
+            {
+                foreach (var id in plan.Order)
+                {
+                    if (_cts!.IsCancellationRequested) break;
+                    var request = HistoryBuilder.BuildFor(id, session.Messages, session.Mode, _settings.MaxHistoryMessages);
+                    var reply = NewReply(id, turnId, parallel: false);
+                    session.Messages.Add(reply);
+                    RenderChat();
+                    await RunProviderAsync(_providers[id], request, reply, _cts.Token);
+                    SaveSessions();
+                }
+            }
+        }
+        finally
+        {
+            SetSending(false);
+            SaveSessions();
+            RenderSessionList();
+            UpdateMonthCard();
+            MessageInput.Focus();
         }
     }
 
-    private void PowerShellButton_Click(object sender, RoutedEventArgs e)
+    private OrkMessage NewReply(string providerId, string turnId, bool parallel)
     {
-        var terminal = new PowerShellTerminalWindow { Owner = this };
-        terminal.Show();
+        var provider = _providers[providerId];
+        return new OrkMessage
+        {
+            Author = providerId,
+            Backend = provider.Backend,
+            Model = provider.ModelLabel,
+            TurnId = turnId,
+            Parallel = parallel
+        };
     }
+
+    private async Task RunProviderAsync(IOrkProvider provider, ProviderRequest request, OrkMessage reply, CancellationToken ct)
+    {
+        var bubble = _bubbles.GetValueOrDefault(reply);
+        var text = new StringBuilder();
+        string? error = null;
+        var sw = Stopwatch.StartNew();
+        StatusBarText.Text = $"{provider.DisplayName} yanıtlıyor…";
+
+        try
+        {
+            await foreach (var ev in provider.StreamAsync(request, ct))
+            {
+                switch (ev.Kind)
+                {
+                    case ProviderEventKind.Delta:
+                        text.Append(ev.Text);
+                        break;
+                    case ProviderEventKind.Snapshot:
+                        text.Clear().Append(ev.Text);
+                        break;
+                    case ProviderEventKind.Model:
+                        reply.Model = ev.Text;
+                        break;
+                    case ProviderEventKind.Status:
+                        StatusBarText.Text = ev.Text;
+                        break;
+                    case ProviderEventKind.Usage:
+                        reply.InputTokens = ev.InputTokens ?? reply.InputTokens;
+                        reply.OutputTokens = ev.OutputTokens ?? reply.OutputTokens;
+                        reply.CachedTokens = ev.CachedTokens ?? reply.CachedTokens;
+                        reply.CostUsd = ev.CostUsd ?? reply.CostUsd;
+                        break;
+                    case ProviderEventKind.Error:
+                        error = ev.Text;
+                        break;
+                }
+                reply.Text = text.ToString();
+                bubble?.Update(reply, streaming: true);
+                if (ev.Kind is ProviderEventKind.Delta or ProviderEventKind.Snapshot)
+                    ScrollIfNearBottom();
+            }
+        }
+        catch (Exception ex)
+        {
+            // Akış hatayı zaten bildirdiyse CLI'nin çıkış kodu hatası tekrar gösterilmez.
+            error ??= ct.IsCancellationRequested ? "Durduruldu." : ProviderFactory.FriendlyError(provider, ex);
+        }
+
+        reply.DurationSeconds = Math.Round(sw.Elapsed.TotalSeconds, 1);
+        reply.Text = text.ToString().Trim();
+        if (error is not null)
+        {
+            if (reply.Text.Length == 0)
+            {
+                reply.IsError = true;
+                reply.Text = error;
+            }
+            else
+            {
+                reply.Text += $"\n\n[{error}]";
+            }
+        }
+        bubble?.Update(reply, streaming: false);
+        StatusBarText.Text = error is null ? $"{provider.DisplayName} yanıtladı · {reply.DurationSeconds:0.0} sn" : $"{provider.DisplayName}: hata";
+    }
+
+    private void SetSending(bool sending)
+    {
+        _isSending = sending;
+        if (sending)
+        {
+            _cts?.Dispose();
+            _cts = new CancellationTokenSource();
+        }
+        SendMessageButton.Content = sending ? "Durdur  ■" : "Gönder  ➤";
+        ModeTekli.IsEnabled = ModeKarsilastir.IsEnabled = ModeOrkestra.IsEnabled = !sending;
+        PrimaryClaude.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.Claude);
+        PrimaryGpt.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.OpenAi);
+        if (!sending && StatusBarText.Text.EndsWith("yanıtlıyor…", StringComparison.Ordinal))
+            StatusBarText.Text = "Hazır";
+    }
+
+    private void ScrollIfNearBottom()
+    {
+        if (ChatScrollViewer.ScrollableHeight - ChatScrollViewer.VerticalOffset < 160)
+            ChatScrollViewer.ScrollToEnd();
+    }
+
+    // ------------------------------------------------------------------ Oturumlar ve araç çubuğu
+
+    private OrkSession NewSession() => new()
+    {
+        Title = "Yeni sohbet",
+        Mode = _settings.DefaultMode,
+        Primary = _settings.DefaultPrimary
+    };
+
+    private void NewChatButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isSending) return;
+        var session = NewSession();
+        _sessions.Insert(0, session);
+        _current = session;
+        SaveSessions();
+        RenderAll();
+        MessageInput.Focus();
+    }
+
+    private void SelectSession(OrkSession session)
+    {
+        if (_isSending) return;
+        _current = session;
+        RenderAll();
+    }
+
+    private void Mode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_syncingToolbar || _current is null) return;
+        _current.Mode = sender == ModeTekli ? ChatMode.Tekli : sender == ModeKarsilastir ? ChatMode.Karsilastir : ChatMode.Orkestra;
+        SaveSessions();
+        UpdateToolbar();
+    }
+
+    private void Primary_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_syncingToolbar || _current is null) return;
+        _current.Primary = sender == PrimaryGpt ? ProviderIds.OpenAi : ProviderIds.Claude;
+        SaveSessions();
+        UpdateToolbar();
+    }
+
+    private void UpdateToolbar()
+    {
+        _syncingToolbar = true;
+        try
+        {
+            ModeTekli.IsChecked = _current.Mode == ChatMode.Tekli;
+            ModeKarsilastir.IsChecked = _current.Mode == ChatMode.Karsilastir;
+            ModeOrkestra.IsChecked = _current.Mode == ChatMode.Orkestra;
+            PrimaryClaude.IsChecked = _current.Primary == ProviderIds.Claude;
+            PrimaryGpt.IsChecked = _current.Primary == ProviderIds.OpenAi;
+            PrimaryClaude.IsEnabled = _providers.ContainsKey(ProviderIds.Claude);
+            PrimaryGpt.IsEnabled = _providers.ContainsKey(ProviderIds.OpenAi);
+        }
+        finally
+        {
+            _syncingToolbar = false;
+        }
+
+        var showPrimary = _current.Mode != ChatMode.Karsilastir;
+        var visibility = showPrimary ? Visibility.Visible : Visibility.Collapsed;
+        PrimaryLabel.Visibility = PrimaryClaude.Visibility = PrimaryGpt.Visibility = visibility;
+        PrimaryLabel.Text = _current.Mode == ChatMode.Tekli ? "MODEL" : "İLK KONUŞAN";
+
+        var primaryName = ProviderIds.DisplayName(_current.Primary);
+        var otherName = _current.Primary == ProviderIds.Claude ? "GPT" : "Claude";
+        (ModeCardTitle.Text, ModeCardDetail.Text, SessionSubtitleText.Text) = _current.Mode switch
+        {
+            ChatMode.Tekli => ("Tekli", $"Mesajlar yalnızca {primaryName}'a gider. Sohbetin ortasında model değiştirebilirsin; geçmiş korunur.",
+                $"Tekli mod · {primaryName} yanıtlıyor"),
+            ChatMode.Karsilastir => ("Karşılaştır", "Aynı mesaj iki modele paralel gider, cevaplar yan yana görünür. Token kullanımı yaklaşık 2 katıdır.",
+                "Karşılaştır modu · iki model paralel yanıtlıyor"),
+            _ => ("Orkestra", $"Önce {primaryName} yanıtlar, ardından {otherName} onun cevabını görüp ekler veya düzeltir.",
+                $"Orkestra modu · {primaryName} → {otherName}")
+        };
+        TopModeText.Text = ModeCardTitle.Text.ToUpper(new CultureInfo("tr-TR"));
+    }
+
+    private void RenderAll()
+    {
+        SessionTitleText.Text = _current.Title;
+        UpdateToolbar();
+        RenderChat();
+        RenderSessionList();
+        UpdateMonthCard();
+    }
+
+    private void RenderChat()
+    {
+        SessionTitleText.Text = _current.Title;
+        ChatMessages.Children.Clear();
+        _bubbles.Clear();
+
+        if (_current.Messages.Count == 0)
+        {
+            ChatMessages.Children.Add(new TextBlock
+            {
+                Text = "Yeni sohbet hazır. Mesajını yaz; mod ve ilk konuşan modeli aşağıdan seçebilirsin.\n" +
+                       "Mesaja @claude, @gpt veya @ikisi yazarak tek seferlik yönlendirme yapabilirsin.",
+                Foreground = Palette.Muted,
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 22,
+                Margin = new Thickness(4, 8, 4, 18)
+            });
+        }
+
+        var messages = _current.Messages;
+        for (var i = 0; i < messages.Count; i++)
+        {
+            var message = messages[i];
+            if (message.Parallel && message.TurnId is not null)
+            {
+                // Aynı turun paralel cevapları yan yana çizilir.
+                var group = new List<OrkMessage> { message };
+                while (i + 1 < messages.Count && messages[i + 1].Parallel && messages[i + 1].TurnId == message.TurnId)
+                    group.Add(messages[++i]);
+
+                var grid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+                for (var c = 0; c < group.Count; c++)
+                {
+                    grid.ColumnDefinitions.Add(new ColumnDefinition());
+                    var bubble = new MessageBubble(group[c]) { Margin = new Thickness(c == 0 ? 0 : 6, 0, c == group.Count - 1 ? 0 : 6, 0) };
+                    Grid.SetColumn(bubble, c);
+                    grid.Children.Add(bubble);
+                    _bubbles[group[c]] = bubble;
+                }
+                ChatMessages.Children.Add(grid);
+            }
+            else
+            {
+                var bubble = new MessageBubble(message) { Margin = new Thickness(0, 0, 0, 12) };
+                _bubbles[message] = bubble;
+                ChatMessages.Children.Add(bubble);
+            }
+        }
+
+        ChatScrollViewer.ScrollToEnd();
+    }
+
+    private void RenderSessionList()
+    {
+        SessionList.Children.Clear();
+        foreach (var session in _sessions)
+        {
+            var isCurrent = ReferenceEquals(session, _current);
+            var button = new Button
+            {
+                Content = string.IsNullOrWhiteSpace(session.Title) ? "Yeni sohbet" : session.Title,
+                Style = (Style)FindResource("NavButton"),
+                FontSize = 12,
+                Padding = new Thickness(10, 9, 8, 9),
+                Margin = new Thickness(0, 2, 0, 2),
+                Background = isCurrent ? new SolidColorBrush(Color.FromRgb(41, 42, 48)) : Brushes.Transparent,
+                Foreground = isCurrent ? Palette.Gold : new SolidColorBrush(Color.FromRgb(196, 196, 205)),
+                ToolTip = $"{session.Title}\n{session.Mode} · {session.Messages.Count} mesaj"
+            };
+            button.Click += (_, _) => SelectSession(session);
+            SessionList.Children.Add(button);
+        }
+    }
+
+    private void UpdateMonthCard()
+    {
+        var now = DateTime.Now;
+        var month = _sessions.SelectMany(s => s.Messages)
+            .Where(m => m.IsAssistant && !m.IsError && m.Time.Year == now.Year && m.Time.Month == now.Month)
+            .ToList();
+
+        var cost = month.Sum(m => m.CostUsd ?? 0);
+        MonthCostText.Text = cost.ToString("$0.00", CultureInfo.InvariantCulture);
+
+        string Line(string id)
+        {
+            var list = month.Where(m => m.Author == id).ToList();
+            if (list.Count == 0) return $"{ProviderIds.DisplayName(id)}: henüz yanıt yok";
+            var tokens = list.Sum(m => (m.InputTokens ?? 0) + (m.OutputTokens ?? 0));
+            var c = list.Sum(m => m.CostUsd ?? 0);
+            var costText = list.Any(m => m.CostUsd is not null) ? " · " + c.ToString("$0.00", CultureInfo.InvariantCulture) : "";
+            return $"{ProviderIds.DisplayName(id)}: {list.Count} yanıt · {MessageBubble.FormatTokens(tokens)} token{costText}";
+        }
+
+        MonthDetailText.Text = $"{Line(ProviderIds.Claude)}\n{Line(ProviderIds.OpenAi)}\n" +
+                               "Tutar, Claude CLI'nin bildirdiği API eşdeğeri maliyettir; Codex maliyet bildirmez.";
+    }
+
+    private void SaveSessions()
+    {
+        try
+        {
+            _store.Save(_sessions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusBarText.Text = "Sohbet geçmişi kaydedilemedi: " + ex.Message;
+        }
+    }
+
+    private static string CreateTitle(string message)
+    {
+        const int maxLength = 34;
+        message = message.ReplaceLineEndings(" ");
+        return message.Length <= maxLength ? message : message[..maxLength].TrimEnd() + "…";
+    }
+
+    // ------------------------------------------------------------------ Pencere
+
+    private async void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isSending)
+        {
+            StatusBarText.Text = "Ayarları açmadan önce yanıtın bitmesini bekle veya durdur.";
+            return;
+        }
+        var window = new SettingsWindow { Owner = this };
+        if (window.ShowDialog() == true)
+        {
+            _settings = OrkSettings.Load();
+            await RefreshProvidersAsync();
+            StatusBarText.Text = "Ayarlar kaydedildi.";
+        }
+    }
+
+    private void PowerShellButton_Click(object sender, RoutedEventArgs e) =>
+        new PowerShellTerminalWindow { Owner = this }.Show();
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left)
-            return;
+        if (e.ChangedButton != MouseButton.Left) return;
         if (e.ClickCount == 2)
         {
             ToggleMaximize();
@@ -73,297 +523,12 @@ public partial class MainWindow : Window
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void MaximizeButton_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
     private void ToggleMaximize()
     {
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         MaximizeButton.Content = WindowState == WindowState.Maximized ? "❐" : "□";
         MaximizeButton.ToolTip = WindowState == WindowState.Maximized ? "Önceki boyuta dön" : "Tam ekrana büyüt";
-    }
-
-    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
-
-    private async void SendButton_Click(object sender, RoutedEventArgs e)
-    {
-        await SendMessageAsync();
-    }
-
-    private async void MessageInput_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-            return;
-
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            await SendMessageAsync();
-        }
-    }
-
-    private async Task SendMessageAsync()
-    {
-        if (_isSending)
-            return;
-
-        string message = MessageInput.Text.Trim();
-        if (string.IsNullOrWhiteSpace(message))
-            return;
-
-        if (_currentSession.Messages.Count == 0)
-            _currentSession.Title = CreateTitle(message);
-
-        _currentSession.Messages.Add(new ChatMessage
-        {
-            Sender = "SEN",
-            Text = message,
-            IsUser = true
-        });
-
-        MessageInput.Clear();
-        SaveSessions();
-        _isSending = true;
-        SendMessageButton.IsEnabled = false;
-        SendMessageButton.Content = "Yanıtlıyor…";
-        RenderCurrentSession();
-        RenderSessionList();
-        MessageInput.Focus();
-
-        try
-        {
-            var conversation = _currentSession.Messages
-                .Where(m => m.Sender is "SEN" or "ORKESTRA" or "JARVIS")
-                .Select(m => (Role: m.IsUser ? "user" : "assistant", Text: m.Text))
-                .ToList();
-
-            string answer = await _openAi.SendAsync(conversation);
-
-            _currentSession.Messages.Add(new ChatMessage
-            {
-                Sender = "ORKESTRA",
-                Text = answer,
-                IsUser = false
-            });
-
-            SaveSessions();
-            RenderCurrentSession();
-        }
-        catch (Exception ex)
-        {
-            AddMessage("BAĞLANTI HATASI", GetFriendlyError(ex), false);
-            ChatScrollViewer.ScrollToEnd();
-        }
-        finally
-        {
-            _isSending = false;
-            SendMessageButton.IsEnabled = true;
-            SendMessageButton.Content = "Gönder";
-            MessageInput.Focus();
-        }
-    }
-
-    private static string GetFriendlyError(Exception ex)
-    {
-        if (ex is InvalidOperationException &&
-            ex.Message.Contains("OPENAI_API_KEY", StringComparison.OrdinalIgnoreCase))
-        {
-            return "API anahtarı yapılandırılmamış. Windows kullanıcı ortam değişkenlerine OPENAI_API_KEY ekle, ardından uygulamayı kapatıp yeniden aç. Anahtarını kaynak koduna veya GitHub'a yazma.";
-        }
-
-        if (ex is TaskCanceledException)
-            return "İstek zaman aşımına uğradı. İnternet bağlantısını kontrol edip tekrar dene.";
-
-        return ex.Message;
-    }
-
-    private static string CreateTitle(string message)
-    {
-        const int maxLength = 28;
-        return message.Length <= maxLength ? message : message[..maxLength].TrimEnd() + "…";
-    }
-
-    private void CreateSession()
-    {
-        var session = new ChatSession
-        {
-            Title = $"Yeni sohbet {_sessions.Count + 1}"
-        };
-        _sessions.Insert(0, session);
-        _currentSession = session;
-        SaveSessions();
-        RenderCurrentSession();
-        RenderSessionList();
-    }
-
-    private void NewChatButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_isSending)
-            return;
-
-        CreateSession();
-        MessageInput.Clear();
-        MessageInput.Focus();
-    }
-
-    private void SelectSession(ChatSession session)
-    {
-        if (_isSending)
-            return;
-
-        _currentSession = session;
-        RenderCurrentSession();
-        RenderSessionList();
-    }
-
-    private void RenderCurrentSession()
-    {
-        ChatMessages.Children.Clear();
-
-        if (_currentSession.Messages.Count == 0)
-        {
-            ChatMessages.Children.Add(new TextBlock
-            {
-                Text = "Yeni sohbet hazır. Mesajını yazıp gönderebilirsin.",
-                Foreground = new SolidColorBrush(Color.FromRgb(146, 147, 159)),
-                FontSize = 13,
-                TextWrapping = TextWrapping.Wrap,
-                LineHeight = 22,
-                Margin = new Thickness(4, 8, 4, 18)
-            });
-        }
-        else
-        {
-            foreach (ChatMessage message in _currentSession.Messages)
-                AddMessage(message.Sender, message.Text, message.IsUser);
-        }
-
-        ChatScrollViewer.ScrollToEnd();
-    }
-
-    private void RenderSessionList()
-    {
-        SessionList.Children.Clear();
-        foreach (ChatSession session in _sessions)
-        {
-            var button = new Button
-            {
-                Content = string.IsNullOrWhiteSpace(session.Title) ? "Yeni sohbet" : session.Title,
-                Tag = session,
-                Style = (Style)FindResource("NavButton"),
-                FontSize = 12,
-                Padding = new Thickness(10, 9, 8, 9),
-                Margin = new Thickness(0, 2, 0, 2),
-                Background = ReferenceEquals(session, _currentSession)
-                    ? new SolidColorBrush(Color.FromRgb(41, 42, 48))
-                    : Brushes.Transparent,
-                Foreground = ReferenceEquals(session, _currentSession)
-                    ? new SolidColorBrush(Color.FromRgb(231, 169, 75))
-                    : new SolidColorBrush(Color.FromRgb(196, 196, 205)),
-                ToolTip = session.Title
-            };
-            button.Click += (_, _) => SelectSession(session);
-            SessionList.Children.Add(button);
-        }
-    }
-
-    private void AddMessage(string sender, string message, bool isUser)
-    {
-        var container = new StackPanel
-        {
-            HorizontalAlignment = isUser ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
-            MaxWidth = isUser ? 520 : double.PositiveInfinity,
-            Margin = new Thickness(0, 0, 0, 12)
-        };
-
-        var card = new Border
-        {
-            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isUser ? "#302719" : "#18191E")),
-            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isUser ? "#6C512B" : "#303139")),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14)
-        };
-
-        var content = new StackPanel();
-        content.Children.Add(new TextBlock
-        {
-            Text = sender,
-            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isUser ? "#E7A94B" : "#C5C5CE")),
-            FontWeight = FontWeights.SemiBold,
-            FontSize = 10,
-            Margin = new Thickness(0, 0, 0, 8)
-        });
-        content.Children.Add(new TextBlock
-        {
-            Text = message,
-            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E8E8EC")),
-            FontSize = 13,
-            TextWrapping = TextWrapping.Wrap,
-            LineHeight = 21
-        });
-
-        card.Child = content;
-        container.Children.Add(card);
-        ChatMessages.Children.Add(container);
-    }
-
-    private void LoadSessions()
-    {
-        try
-        {
-            if (!File.Exists(_historyPath))
-                return;
-
-            string json = File.ReadAllText(_historyPath);
-            var loaded = JsonSerializer.Deserialize<List<ChatSession>>(json);
-            if (loaded is not null)
-                _sessions.AddRange(loaded.Where(s => s is not null));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            MessageBox.Show(
-                $"Sohbet geçmişi okunamadı. Yeni bir oturumla devam edilecek.\n\n{ex.Message}",
-                "MyG Orkestra",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
-    }
-
-    private void SaveSessions()
-    {
-        try
-        {
-            string? directory = Path.GetDirectoryName(_historyPath);
-            if (!string.IsNullOrEmpty(directory))
-                Directory.CreateDirectory(directory);
-
-            string json = JsonSerializer.Serialize(_sessions, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
-            File.WriteAllText(_historyPath, json);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            MessageBox.Show(
-                $"Sohbet geçmişi diske kaydedilemedi.\n\n{ex.Message}",
-                "MyG Orkestra",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
-    }
-
-    private sealed class ChatSession
-    {
-        public ChatSession() { }
-        public string Title { get; set; } = "Yeni sohbet";
-        public List<ChatMessage> Messages { get; set; } = [];
-    }
-
-    private sealed class ChatMessage
-    {
-        public ChatMessage() { }
-        public string Sender { get; set; } = "";
-        public string Text { get; set; } = "";
-        public bool IsUser { get; set; }
     }
 }

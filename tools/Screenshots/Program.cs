@@ -1,17 +1,20 @@
 using System.Collections;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using MyG.Orkestra.App;
+using MyG.Orkestra.Core;
+using MyG.Orkestra.Providers;
 
 namespace MYG.Screenshots;
 
 /// <summary>
 /// MyG Orkestra ekran görüntüleri. Kullanım: MyG.Orkestra.Screenshots.exe &lt;çıktı klasörü&gt;
-/// Hiçbir yapay zekâ sağlayıcısına istek atılmaz, gerçek API anahtarı görüntülenmez; sohbetler, görev ve
-/// sağlayıcı bilgileri uydurmadır. Sohbet geçmişi dosyasına yazılmaz (kaydetme metotları çağrılmaz).
+/// Hiçbir yapay zekâ sağlayıcısına istek atılmaz, CLI çalıştırılmaz, gerçek API anahtarı görüntülenmez;
+/// sohbetler ve sağlayıcı durumları uydurmadır. Sohbet geçmişine ve ayar dosyasına yazılmaz.
+/// Görüntüler uygulamanın gerçekte var olan ekranlarıdır (Orkestra modu, Karşılaştır modu, Ayarlar).
 /// </summary>
 internal static class Program
 {
@@ -21,65 +24,60 @@ internal static class Program
     private static int Main(string[] args)
     {
         var outDir = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine("docs", "screenshots"));
-        // MainWindow kurucusu geçmiş dosyası yoksa boş bir oturum kaydeder; araç oluşturduysa sonunda siler.
-        var historyDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyGTech", "Orkestra");
-        var historyFile = Path.Combine(historyDir, "chats.json");
-        var historyExisted = File.Exists(historyFile);
-        var dirExisted = Directory.Exists(historyDir);
         try
         {
             Shot.Watchdog(90);
+            // PATH boşaltılır: pencere açılışındaki sağlayıcı kontrolü claude/codex'i bulamaz ve hiçbir CLI başlatılmaz.
+            Environment.SetEnvironmentVariable("PATH", "");
             Shot.UseResourcesOf(typeof(App).Assembly);
             var app = new App();
             app.InitializeComponent();
             Shot.SkipAppStartup();
 
             var window = new MainWindow();
-            if (!historyExisted)
+            Shot.Pump(400); // açılıştaki (boş PATH ile anında biten) kontrol tamamlansın, sonra demo durum yazılsın
+
+            var sessions = Field<List<OrkSession>>(window, "_sessions");
+            sessions.Clear(); // gerçek geçmiş yalnızca bellekten atılır, dosyaya dokunulmaz
+            var orkestra = Demo.OrkestraSession();
+            var compare = Demo.CompareSession();
+            sessions.AddRange([orkestra, compare, Demo.Small("S7-1200 MB_MASTER parametreleri", ChatMode.Tekli),
+                Demo.Small("ESP32 Preferences ile IP saklama", ChatMode.Orkestra)]);
+
+            SetField(window, "_providers", new Dictionary<string, IOrkProvider>
             {
-                if (File.Exists(historyFile)) File.Delete(historyFile);
-                if (!dirExisted && Directory.Exists(historyDir) && !Directory.EnumerateFileSystemEntries(historyDir).Any())
-                    Directory.Delete(historyDir);
-            }
+                [ProviderIds.Claude] = new DemoProvider(ProviderIds.Claude, "sonnet"),
+                [ProviderIds.OpenAi] = new DemoProvider(ProviderIds.OpenAi, "varsayılan")
+            });
+            var status = Field<Dictionary<string, ProviderStatus>>(window, "_status");
+            status.Clear();
+            status[ProviderIds.Claude] = new ProviderStatus(true, "2.1.346");
+            status[ProviderIds.OpenAi] = new ProviderStatus(true, "codex 0.177.4");
 
-            var sessions = Field<IList>(window, "_sessions");
-            sessions.Clear(); // gerçek geçmiş bellekten de atılır
-            var sessionType = typeof(MainWindow).GetNestedType("ChatSession", BindingFlags.NonPublic)!;
-            var messageType = typeof(MainWindow).GetNestedType("ChatMessage", BindingFlags.NonPublic)!;
-            var first = Session(sessionType, messageType, Demo.TaskTitle, Demo.TaskChat);
-            var second = Session(sessionType, messageType, Demo.PolicyTitle, Demo.PolicyChat);
-            var third = Session(sessionType, messageType, "S7-1200 DB okuma sınıfı", Demo.OtherChat);
-            sessions.Add(first);
-            sessions.Add(second);
-            sessions.Add(third);
-
-            Demo.ApplyStatus(window);
-            SetField(window, "_currentSession", first);
+            SetField(window, "_current", orkestra);
             var host = Shot.Adopt(window, 1440, 900);
-            // Adopt kaynakları host'a taşıdı; oturum listesi yeniden çizilirken NavButton stili bulunabilsin
-            window.Resources = host.Resources;
-            Demo.ReplaceRightPanel(host);
-            Invoke(window, "RenderCurrentSession");
-            Invoke(window, "RenderSessionList");
-            ((ScrollViewer)window.FindName("ChatScrollViewer")!).ScrollToTop(); // görev isteği ve plan görünsün
-            Console.WriteLine("adım: görüntü alınıyor");
-            Shot.Save(host, Path.Combine(outDir, "01-gorev-akisi.png"));
+            window.Resources = host.Resources; // oturum listesi yeniden çizilirken NavButton stili bulunabilsin
+            Invoke(window, "UpdateProviderCards");
+            Invoke(window, "RenderAll");
+            ((TextBlock)window.FindName("StatusBarText")!).Text = "Claude yanıtladı · 6.8 sn";
+            ((ScrollViewer)window.FindName("ChatScrollViewer")!).ScrollToTop();
+            Console.WriteLine("adım: Orkestra modu");
+            Shot.Save(host, Path.Combine(outDir, "01-orkestra-modu.png"));
 
-            SetField(window, "_currentSession", second);
-            Demo.SetActiveTask(host, Demo.PolicyTask);
-            Invoke(window, "RenderCurrentSession");
-            Invoke(window, "RenderSessionList");
-            Console.WriteLine("adım: görüntü alınıyor");
-            Shot.Save(host, Path.Combine(outDir, "02-arac-izin-politikasi.png"));
+            SetField(window, "_current", compare);
+            Invoke(window, "RenderAll");
+            ((TextBlock)window.FindName("StatusBarText")!).Text = "GPT yanıtladı · 5.1 sn";
+            ((ScrollViewer)window.FindName("ChatScrollViewer")!).ScrollToTop();
+            Console.WriteLine("adım: Karşılaştır modu");
+            Shot.Save(host, Path.Combine(outDir, "02-karsilastir-modu.png"));
 
-            var settings = new ApiSettingsWindow();
-            Field<PasswordBox>(settings, "_keyBox").Password = "sk-demo-0000000000000000"; // uydurma; gerçek anahtar silinir
-            var status = Field<TextBlock>(settings, "_status");
-            status.Foreground = new SolidColorBrush(Color.FromRgb(116, 196, 132));
-            status.Text = "Bağlantı başarılı! API anahtarı kaydedildi. Orkestra sohbeti kullanıma hazır.";
-            var settingsHost = Shot.Adopt(settings, 560, 300);
-            Console.WriteLine("adım: görüntü alınıyor");
-            Shot.Save(settingsHost, Path.Combine(outDir, "03-api-ayarlari.png"));
+            var demoSettings = new OrkSettings();
+            demoSettings.Claude.ApiKeyProtected = null;
+            demoSettings.OpenAi.ApiKeyProtected = null;
+            var settings = new SettingsWindow(demoSettings);
+            var settingsHost = Shot.Adopt(settings, 760, 860);
+            Console.WriteLine("adım: Ayarlar");
+            Shot.Save(settingsHost, Path.Combine(outDir, "03-ayarlar.png"));
 
             Environment.Exit(0);
             return 0;
@@ -92,22 +90,6 @@ internal static class Program
         }
     }
 
-    private static object Session(Type sessionType, Type messageType, string title, (bool User, string Text)[] chat)
-    {
-        var session = Activator.CreateInstance(sessionType)!;
-        sessionType.GetProperty("Title")!.SetValue(session, title);
-        var messages = (IList)sessionType.GetProperty("Messages")!.GetValue(session)!;
-        foreach (var (user, text) in chat)
-        {
-            var m = Activator.CreateInstance(messageType)!;
-            messageType.GetProperty("Sender")!.SetValue(m, user ? "SEN" : "ORKESTRA");
-            messageType.GetProperty("Text")!.SetValue(m, text);
-            messageType.GetProperty("IsUser")!.SetValue(m, user);
-            messages.Add(m);
-        }
-        return session;
-    }
-
     private static T Field<T>(object target, string name) =>
         (T)target.GetType().GetField(name, Private)!.GetValue(target)!;
 
@@ -118,78 +100,78 @@ internal static class Program
         typeof(MainWindow).GetMethod(method, Private)!.Invoke(window, args);
 }
 
+/// <summary>Hiçbir şey çalıştırmayan sahte sağlayıcı (yalnızca etiketler için).</summary>
+internal sealed class DemoProvider(string id, string model) : IOrkProvider
+{
+    public string Id => id;
+    public string DisplayName => ProviderIds.DisplayName(id);
+    public string Backend => "Abonelik (CLI)";
+    public string ModelLabel => model;
+    public Task<ProviderStatus> CheckAsync(CancellationToken cancellationToken = default) => Task.FromResult(new ProviderStatus(true, "demo"));
+
+    public async IAsyncEnumerable<ProviderEvent> StreamAsync(ProviderRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await Task.CompletedTask;
+        yield break;
+    }
+}
+
+/// <summary>Uydurma ama teknik olarak doğru demo sohbetleri.</summary>
 internal static class Demo
 {
-    public const string TaskTitle = "Delta PLC Modbus register haritasını CSV'den içe aktar";
-    public const string PolicyTitle = "Araç ve izin politikası";
+    private static readonly DateTime Now = DateTime.Now;
 
-    public static readonly (string Title, string Detail) TaskInfo =
-        ("Modbus haritası içe aktarma", "5 adımın 5'i tamamlandı · doğrulama başarılı · 128 register");
-    public static readonly (string Title, string Detail) PolicyTask =
-        ("İzin politikası taslağı", "3 adımın 2'si tamamlandı · onay bekleyen araç: PowerShell");
+    private static OrkMessage User(string text, string turn) => new() { Author = ProviderIds.User, Text = text, TurnId = turn, Time = Now };
 
-    public static readonly (bool, string)[] TaskChat =
-    [
-        (true, "Delta DVP28SV PLC'nin Modbus register haritasını pano_fan_haritasi.csv dosyasından içe aktar. Adresleri doğrula, çakışma varsa raporla."),
-        (false, "Görevi anladım. Planım:\n\n1. CSV'yi oku ve sütunları doğrula (Ad, Adres, Tip, Ölçek, Birim)\n2. D ve M adreslerini Modbus holding/coil adreslerine çevir (D0 → 4096, M0 → 2048)\n3. Çakışan ve aralık dışı adresleri tara\n4. Haritayı JSON olarak kaydet\n5. Doğrulama: 10 rastgele satırı yeniden hesapla\n\nDosya okuma ve yazma araçları için izin gerekiyor; salt okunur olarak başlıyorum."),
-        (false, "Çağrılan araçlar:\n\n• dosya.oku  pano_fan_haritasi.csv  → izin: SALT OKUNUR  ✔\n• csv.dogrula  5 sütun, 128 satır  ✔\n• modbus.adres_cevir  D→4096+, M→2048+  ✔\n• harita.cakisma_tara  0 çakışma, 0 aralık dışı  ✔\n• dosya.yaz  harita.json  → izin: KULLANICI ONAYI  ✔ onaylandı"),
-        (false, "Doğrulama sonucu: 128 register içe aktarıldı. 10 örnek satır yeniden hesaplandı, tamamı eşleşti (D100 → 4196, M10 → 2058, D1000 → 5096). Çakışma yok.\n\nNot: Ölçek sütunu boş olan 3 satıra varsayılan 1.0 uygulandı; hangi satırlar olduğunu raporda işaretledim. PLC'ye bağlanılmadı, yalnızca dosya işlendi."),
-    ];
-
-    public static readonly (bool, string)[] PolicyChat =
-    [
-        (true, "Orkestra'nın hangi araçları hangi izinle çalıştırabileceğini özetle."),
-        (false, "Araç izin politikası (taslak):\n\n• Dosya okuma: çalışma klasörü içinde serbest\n• Dosya yazma: her işlemde kullanıcı onayı\n• Git: yalnızca durum ve fark okuma serbest; commit ve push kapalı\n• PowerShell: varsayılan KAPALI; açıldığında her komut onaya düşer\n• Ağ ve donanım erişimi: kapalı"),
-        (true, "PowerShell için sadece listeleme komutlarına izin ver, silme ve kurulum komutları hep reddedilsin."),
-        (false, "Anlaşıldı. Önerilen kural:\n\n• İzinli: Get-ChildItem, Get-Content, Get-Date\n• Reddedilen: Remove-Item, Install-*, Set-ExecutionPolicy, ağ komutları\n• Diğer her şey: kullanıcı onayı\n\nKuralı etkinleştirmeden önce onayına sunuyorum."),
-    ];
-
-    public static readonly (bool, string)[] OtherChat =
-    [
-        (true, "S7-1200 DB bloklarını okuyan C# sınıfının iskeletini hazırla."),
-        (false, "Sharp7 tabanlı bir DbReader sınıfı taslağı hazır; bağlantı kodu bilerek boş bırakıldı."),
-    ];
-
-    public static void ApplyStatus(MainWindow window)
+    private static OrkMessage Reply(string id, string model, string text, string turn, long input, long cached, long output, double? cost, double sec, bool parallel = false) => new()
     {
-        var text = (TextBlock)window.FindName("ApiStatusText")!;
-        text.Text = "OPENAI HAZIR";
-        text.Foreground = new SolidColorBrush(Color.FromRgb(116, 196, 132));
-    }
+        Author = id, Model = model, Backend = "Abonelik (CLI)", Text = text, TurnId = turn, Parallel = parallel,
+        InputTokens = input, CachedTokens = cached, OutputTokens = output, CostUsd = cost, DurationSeconds = sec, Time = Now
+    };
 
-    /// <summary>Sağ paneldeki sabit metinleri demo karşılıklarıyla değiştirir (anahtarlar maskeli).</summary>
-    public static void ReplaceRightPanel(Window host)
+    public static OrkSession OrkestraSession() => new()
     {
-        var map = new Dictionary<string, string>
-        {
-            ["API henüz yapılandırılmadı"] = "3 sağlayıcıdan 2'si yapılandırıldı",
-            ["Bekleyen görev yok"] = TaskInfo.Title,
-            ["Bir sonraki aşamada görev planlama ve adım takibi eklenecek."] = TaskInfo.Detail,
-        };
-        var providers = new Queue<string>(["sk-••••", "sk-ant-••••", "Yapılandırılmadı"]);
-        foreach (var tb in All<TextBlock>(host))
-        {
-            if (map.TryGetValue(tb.Text, out var repl)) tb.Text = repl;
-            else if (tb.Text == "Yapılandırılmadı" && providers.Count > 0) tb.Text = providers.Dequeue();
-        }
-    }
+        Title = "Delta DVP-28SV Modbus adresleri",
+        Mode = ChatMode.Orkestra,
+        Primary = ProviderIds.OpenAi,
+        Messages =
+        [
+            User("Delta DVP-28SV'de D0 ve M0'ı Modbus RTU ile bir HMI'dan okuyacağım. Adresleri ve fonksiyon kodlarını ver.", "t1"),
+            Reply(ProviderIds.OpenAi, "varsayılan", "Delta DVP serisinde Modbus adresleri sabit ofsetlidir:\n\n" +
+                "• D0 → 0x1000 (4096), holding register. Okuma FC03, tek yazma FC06, çoklu yazma FC16.\n" +
+                "• M0 → 0x0800 (2048), coil. Okuma FC01, tek yazma FC05, çoklu yazma FC15.\n\n" +
+                "Örnek: D100 → 0x1064 (4196), M10 → 0x080A (2058).", "t1", 2840, 2304, 162, null, 5.4),
+            Reply(ProviderIds.Claude, "claude-sonnet-5-5", "GPT'nin adresleri doğru. İki saha notu ekliyorum:\n\n" +
+                "1. HMI yazılımı 1 tabanlı 4xxxx gösterimi kullanıyorsa D0'ı 404097 olarak girmen gerekebilir; 0 tabanlı yazılımlarda 4096 kalır. " +
+                "İlk bağlantıda D0'a bilinen bir değer yazıp HMI'da okuyarak ofseti doğrula.\n" +
+                "2. DVP'nin COM ayarı (D1036/D1120) ile HMI'nın baud, parite ve istasyon numarası aynı olmalı; varsayılan 9600, 7E1, ASCII'dir. " +
+                "RTU kullanacaksan PLC tarafında RTU moduna geçmeyi unutma.", "t1", 3120, 2560, 241, 0.0068, 6.8)
+        ]
+    };
 
-    public static void SetActiveTask(Window host, (string Title, string Detail) task)
+    public static OrkSession CompareSession() => new()
     {
-        var tbs = All<TextBlock>(host).ToList();
-        var title = tbs.First(t => t.Text == TaskInfo.Title);
-        var detail = tbs.First(t => t.Text == TaskInfo.Detail);
-        title.Text = task.Title;
-        detail.Text = task.Detail;
-    }
+        Title = "RS485 sonlandırma direnci",
+        Mode = ChatMode.Karsilastir,
+        Primary = ProviderIds.Claude,
+        Messages =
+        [
+            User("RS485 hattında 120 Ω sonlandırma direncini nereye takmalıyım? 6 cihazlık bir hat var, en uzak cihaz 180 m.", "t2"),
+            Reply(ProviderIds.Claude, "claude-sonnet-5-5", "Yalnızca hattın iki fiziksel ucuna birer tane: master (PLC) tarafı ve en uzaktaki cihaz. " +
+                "Aradaki 4 cihaza direnç takma; fazla sonlandırma sinyal seviyesini düşürür.\n\n" +
+                "Kablolamayı daisy-chain yap, yıldız bağlantıdan kaçın. 180 m ve 9600–115200 baud için bükümlü çift ekranlı kablo yeterli. " +
+                "Hat boşta kararsızsa master tarafına bias (pull-up/pull-down) ekle.", "t2", 1980, 0, 188, 0.0041, 4.6, parallel: true),
+            Reply(ProviderIds.OpenAi, "varsayılan", "Kural: sonlandırma hattın iki ucunda olur.\n\n" +
+                "• Uç 1: master (PLC/HMI)\n• Uç 2: zincirdeki son cihaz (180 m'deki)\n• Ara cihazlar: sonlandırmasız\n\n" +
+                "Birçok sürücü ve PLC'de dahili 120 Ω DIP anahtarı vardır; harici direnç takmadan önce bunları kontrol et, " +
+                "aksi halde aynı uçta iki direnç paralel olur (60 Ω).", "t2", 2210, 0, 171, null, 5.1, parallel: true)
+        ]
+    };
 
-    private static IEnumerable<T> All<T>(DependencyObject root) where T : DependencyObject
+    public static OrkSession Small(string title, ChatMode mode) => new()
     {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-        {
-            var child = VisualTreeHelper.GetChild(root, i);
-            if (child is T t) yield return t;
-            foreach (var d in All<T>(child)) yield return d;
-        }
-    }
+        Title = title,
+        Mode = mode,
+        Messages = [User(title, "s"), Reply(ProviderIds.Claude, "claude-sonnet-5-5", "…", "s", 900, 0, 120, 0.002, 3.0)]
+    };
 }

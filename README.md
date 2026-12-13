@@ -6,97 +6,98 @@
 
 ---
 
-﻿# MyG Orkestra
+# MyG Orkestra
 
-**Your local AI agent for Windows.**
+**GPT ve Claude aynı masada: Windows için yerel yapay zekâ orkestratörü.**
 
-MyG Orkestra is a modular desktop assistant designed to connect AI models with controlled local computer operations.
+MyG Orkestra, OpenAI GPT ve Anthropic Claude modellerini tek bir sohbette birlikte çalıştıran WPF masaüstü uygulamasıdır.
+Modeller ister aboneliğin üzerinden (resmi `claude` ve `codex` CLI'leri), ister API anahtarıyla kullanılabilir.
 
-The goal is to build an assistant that can understand natural-language instructions, plan tasks, work with development tools, execute bounded operations, inspect results, and recover from errors.
+## Özellikler
 
-## Vision
-
-- Multi-provider AI: OpenAI, Anthropic Claude, and Google Gemini
-- Native desktop application using C# and WPF
-- .NET 10 and modern Windows development
-- PowerShell-based local task execution
-- Autonomous task planning and result verification
-- File, Git, build, and test workflows
-- Persistent task history and configurable security policies
-- Future voice interaction and extensible tools
-
-## Architecture
-
-```text
-MyG.Orkestra/
-├── MyG.Orkestra.slnx
-├── MyG.Orkestra.App/
-├── MyG.Orkestra.Core/
-├── MyG.Orkestra.Agents/
-├── MyG.Orkestra.Providers/
-├── MyG.Orkestra.LocalAgent/
-├── MyG.Orkestra.Infrastructure/
-├── MyG.Orkestra.Tests/
-├── README.md
-├── LICENSE
-└── .gitignore
-```
-
-The architecture represents the planned structure. Additional projects will be introduced incrementally as implementation progresses.
-
-## Technology Stack
-
-- C#
-- .NET 10
-- WPF
-- PowerShell
-- Git and GitHub
-
-## Development Status
-
-**Phase 1 — Foundation**
-
-The initial milestone is a working desktop interface with text-based interaction. AI integrations, controlled local execution, and autonomous task workflows will follow in separate stages.
+- **Üç sohbet modu**
+  - **Tekli:** Mesaj seçili modele gider; sohbetin ortasında model değiştirilebilir, geçmiş korunur.
+  - **Karşılaştır:** Aynı mesaj iki modele paralel gider, cevaplar yan yana gösterilir.
+  - **Orkestra:** Önce seçili model yanıtlar, ardından diğeri onun cevabını görüp doğrular, ekler veya düzeltir.
+- **`@` ile yönlendirme:** Mesaja `@claude`, `@gpt` veya `@ikisi` yazarak tek seferlik hedef seçilir.
+- **İki bağlantı türü (model başına seçilir)**
+  - **Abonelik (CLI):** Claude Code (`claude -p`) ve Codex CLI (`codex exec`) arka planda çalıştırılır; ek API ücreti çıkmaz.
+    Sohbet için hafif çalışır: araç yok, MCP yok, proje ayarı/CLAUDE.md yüklenmez, oturum diske yazılmaz, kısa sistem talimatı.
+  - **API:** Anahtarla, token başına ücretli. Microsoft.Extensions.AI `IChatClient` üzerinden resmi Anthropic ve OpenAI SDK'ları.
+- **Ortak geçmiş:** Her model yalnızca kendi mesajlarını "assistant" olarak görür; diğer modelin cevapları etiketlenerek iletilir.
+- **Akış (streaming) ve Durdur:** Cevaplar yazıldıkça görünür; Durdur, CLI süreç ağacını sonlandırır.
+- **Maliyet ve token sayacı:** Her cevabın altında giriş/çıkış/önbellek token'ı, süre ve (Claude CLI için) API eşdeğeri maliyet; aylık özet.
+- **Güvenli kayıt:** Sohbet geçmişi atomik yazılır; bozuk dosya silinmez, yedeklenir. API anahtarları Windows DPAPI ile şifreli saklanır.
+- **PowerShell penceresi:** Manuel terminal; her komut onayla çalışır, modeller bilgisayarda işlem yapmaz. PowerShell 7 varsa o kullanılır.
 
 ## Ekran görüntüleri
 
 Görüntüler uydurma demo veriyle üretilmiştir (`tools\screenshots.ps1`); gerçek sohbet, anahtar veya sağlayıcı isteği içermez.
 
-![Görev akışı](docs/screenshots/01-gorev-akisi.png)
-![Araç ve izin politikası](docs/screenshots/02-arac-izin-politikasi.png)
-![API ayarları](docs/screenshots/03-api-ayarlari.png)
+![Orkestra modu](docs/screenshots/01-orkestra-modu.png)
+![Karşılaştır modu](docs/screenshots/02-karsilastir-modu.png)
+![Ayarlar](docs/screenshots/03-ayarlar.png)
 
-## Security
+## Kurulum
 
-- Least-privilege execution
-- Restricted working directories
-- Validated tool requests
-- Process timeouts and cancellation
-- Auditable operation logs
-- No unrestricted execution of model-generated commands
-- API credentials excluded from source control
+Gereksinimler: Windows 10/11, .NET 10 SDK, Visual Studio 2026 (.NET masaüstü iş yükü) isteğe bağlı.
 
-## Requirements
+Abonelikle kullanmak için CLI'leri kurup bir kez giriş yap (PowerShell):
 
-- Windows 10 or Windows 11
-- .NET 10 SDK
-- Visual Studio 2026 with the .NET desktop development workload
+```powershell
+irm https://claude.ai/install.ps1 | iex
+npm install -g @openai/codex
+claude
+codex login
+```
 
-## Build
+`claude` ilk açılışta tarayıcıda abonelik girişini ister; giriş bitince `/exit` ile çık.
+API ile kullanmak için anahtarı uygulamada **Ayarlar** penceresinden gir.
+
+### Abonelik kullanımı hakkında
+
+- `claude -p`, Anthropic'in resmi CLI'sinin belgelenmiş etkileşimsiz modudur; Orkestra programı değiştirmeden çalıştırır.
+  Bu kullanım aboneliğin programatik kullanım hakkından düşer; claude.ai ve etkileşimli Claude Code limitlerini azaltmaz.
+- Ortamda `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` tanımlı olsa bile abonelik modunda CLI'ye aktarılmaz; yanlışlıkla API'den ücretlendirme olmaz.
+- Sağlayıcıların abonelik koşulları değişebilir; güncel koşulları kendi hesabından kontrol et.
+
+## Derleme, test, çalıştırma
 
 ```powershell
 dotnet build .\MyG.Orkestra.slnx
+dotnet test --project .\MyG.Orkestra.Tests
+dotnet run --project .\MyG.Orkestra.App
 ```
 
-## Run
+## Mimari
 
-```powershell
-dotnet run --project .\MyG.Orkestra.App\MyG.Orkestra.App.csproj
+```text
+MyG.Orkestra/
+├── MyG.Orkestra.Core/        Mesaj/oturum modeli, güvenli kayıt, geçmiş çevirici, @ ayrıştırıcı, tur planlayıcı, IOrkProvider
+├── MyG.Orkestra.Providers/   Claude CLI, Codex CLI, API (IChatClient) sağlayıcıları, CLI çalıştırıcı, DPAPI ayarlar
+├── MyG.Orkestra.App/         WPF arayüzü (modlar, akış, ayarlar, PowerShell penceresi)
+├── MyG.Orkestra.Tests/       xUnit v3 testleri (sahte CLI ile uçtan uca dahil)
+└── tools/Screenshots/        Demo veriyle ekran görüntüsü aracı (çözüme dahil değil)
 ```
 
-## License
+Veriler: `%LOCALAPPDATA%\MyGTech\Orkestra\` altında `chats.json` (geçmiş), `settings.json` (ayarlar, anahtarlar şifreli),
+`cli-calisma\` (CLI'lerin çalıştığı boş klasör).
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE).
+## Yol haritası
+
+- Görev modu: modellere sınırlı araç izni (çalışma klasörü, dosya okuma, onaylı PowerShell) ve işlem geçmişi/audit log
+- Gemini sağlayıcısı
+- Uzun sohbetlerde otomatik özetleme
+
+## Güvenlik
+
+- Modeller sohbet modunda bilgisayarda işlem yapamaz (Claude: `--tools ""`; Codex: salt okunur sandbox, boş klasör).
+- PowerShell penceresinde komutları kullanıcı yazar; her komut ayrı onaylanır.
+- API anahtarları kaynak koduna, GitHub'a veya ortam değişkenine yazılmaz.
+
+## Lisans
+
+MIT. Ayrıntılar için [LICENSE](LICENSE).
 
 ---
 

@@ -94,6 +94,35 @@
             </Setter>
         </Style>
 
+        <Style x:Key="ChipRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#C4C4CD"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Root" Background="#18191E" BorderBrush="#303139" BorderThickness="1" CornerRadius="14" Padding="12,5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#24252B"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#302719"/>
+                                <Setter TargetName="Root" Property="BorderBrush" Value="#E7A94B"/>
+                                <Setter Property="Foreground" Value="#E7A94B"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="CardBorder" TargetType="Border">
             <Setter Property="Background" Value="#18191E"/>
             <Setter Property="BorderBrush" Value="#303139"/>
@@ -130,20 +159,20 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
 
                     <Border Width="35" Height="35" CornerRadius="9" Background="#302719" BorderBrush="#6C512B" BorderThickness="1">
-                        <TextBlock Text="J" Foreground="#E7A94B" FontSize="23" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="O" Foreground="#E7A94B" FontSize="23" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="MyG Orkestra" FontSize="17" FontWeight="Bold" Foreground="#F2F2F4"/>
-                        <TextBlock Text="PERSONAL AI SYSTEM" FontSize="9" Foreground="#92939F" Margin="1,2,0,0"/>
+                        <TextBlock Text="GPT + CLAUDE · TEK MASADA" FontSize="9" Foreground="#92939F" Margin="1,2,0,0"/>
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,18,0">
-                    <Ellipse Width="8" Height="8" Fill="#D8A64E" Margin="0,0,8,0"/>
-                    <TextBlock x:Name="ApiStatusText" Text="OPENAI KONTROLÜ" Foreground="#C9A56C" FontSize="11" VerticalAlignment="Center"/>
-                    <Button Content="API Ayarları" Style="{StaticResource GoldButton}" Padding="12,7" Margin="12,0,0,0" Click="ApiSettingsButton_Click"/>
+                    <Ellipse x:Name="TopStatusDot" Width="8" Height="8" Fill="#D8A64E" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="TopStatusText" Text="SAĞLAYICILAR KONTROL EDİLİYOR" Foreground="#C9A56C" FontSize="11" VerticalAlignment="Center"/>
+                    <Button Content="Ayarlar" Style="{StaticResource GoldButton}" Padding="12,7" Margin="12,0,0,0" Click="SettingsButton_Click"/>
                     <Button Content="PowerShell" Style="{StaticResource GoldButton}" Padding="12,7" Margin="8,0,0,0" Click="PowerShellButton_Click"/>
                     <Border Width="1" Height="25" Background="#36373F" Margin="18,0"/>
-                    <TextBlock Text="LOCAL MODE" Foreground="#92939F" FontSize="10" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="TopModeText" Text="ORKESTRA" Foreground="#92939F" FontSize="10" VerticalAlignment="Center"/>
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -240,19 +269,19 @@
                                 <TextBlock Text="Asistan"/>
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource NavButton}">
+                        <Button Style="{StaticResource NavButton}" IsEnabled="False" Opacity="0.45" ToolTip="Sonraki aşama: görev planlama">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="⌘" Width="27" FontSize="15"/>
                                 <TextBlock Text="Görevler"/>
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource NavButton}">
+                        <Button Style="{StaticResource NavButton}" IsEnabled="False" Opacity="0.45" ToolTip="Sonraki aşama: işlem geçmişi ve audit log">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="▤" Width="27" FontSize="15"/>
                                 <TextBlock Text="İşlem geçmişi"/>
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource NavButton}">
+                        <Button Style="{StaticResource NavButton}" Click="SettingsButton_Click">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="⚙" Width="27" FontSize="15"/>
                                 <TextBlock Text="Ayarlar"/>
@@ -274,8 +303,8 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <StackPanel Grid.Row="0" Margin="2,0,0,18">
-                    <TextBlock Text="Kişisel asistan" FontSize="22" FontWeight="SemiBold"/>
-                    <TextBlock Text="Komutlarını yaz, fikirlerini geliştir, görevlerini planla." Foreground="#92939F" FontSize="12" Margin="0,5,0,0"/>
+                    <TextBlock x:Name="SessionTitleText" Text="Kişisel asistan" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="SessionSubtitleText" Text="GPT ve Claude aynı sohbette." Foreground="#92939F" FontSize="12" Margin="0,5,0,0"/>
                 </StackPanel>
 
                 <ScrollViewer x:Name="ChatScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -283,6 +312,27 @@
                 </ScrollViewer>
 
                 <StackPanel Grid.Row="2" Margin="0,14,0,0">
+                    <Grid Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="MOD" Foreground="#777984" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,10,0"/>
+                            <RadioButton x:Name="ModeTekli" Content="Tekli" GroupName="Mode" Style="{StaticResource ChipRadio}" Checked="Mode_Checked"
+                                         ToolTip="Mesaj yalnızca seçili modele gider"/>
+                            <RadioButton x:Name="ModeKarsilastir" Content="Karşılaştır" GroupName="Mode" Style="{StaticResource ChipRadio}" Checked="Mode_Checked"
+                                         ToolTip="Aynı mesaj iki modele paralel gider, cevaplar yan yana görünür"/>
+                            <RadioButton x:Name="ModeOrkestra" Content="Orkestra" GroupName="Mode" Style="{StaticResource ChipRadio}" Checked="Mode_Checked"
+                                         ToolTip="Önce seçili model cevaplar, diğeri onun cevabını görüp ekler veya düzeltir"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="PrimaryLabel" Text="İLK KONUŞAN" Foreground="#777984" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <RadioButton x:Name="PrimaryClaude" Content="Claude" GroupName="Primary" Style="{StaticResource ChipRadio}" Checked="Primary_Checked"/>
+                            <RadioButton x:Name="PrimaryGpt" Content="GPT" GroupName="Primary" Style="{StaticResource ChipRadio}" Checked="Primary_Checked" Margin="0"/>
+                        </StackPanel>
+                    </Grid>
                     <Border Background="#18191E" BorderBrush="#41424B" BorderThickness="1" CornerRadius="10" Padding="10">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -301,7 +351,7 @@
                             </Button>
                         </Grid>
                     </Border>
-                    <TextBlock Text="Enter: gönder  ·  Shift+Enter: yeni satır" Foreground="#777984" FontSize="10" Margin="5,8,0,0"/>
+                    <TextBlock Text="Enter: gönder  ·  Shift+Enter: yeni satır  ·  @claude, @gpt, @ikisi: mesajı belirli modele yönlendir" Foreground="#777984" FontSize="10" Margin="5,8,0,0"/>
                 </StackPanel>
             </Grid>
 
@@ -312,32 +362,41 @@
                         <Border Style="{StaticResource CardBorder}">
                             <StackPanel>
                                 <TextBlock Text="Çalışma modu" Foreground="#92939F" FontSize="11"/>
-                                <TextBlock Text="Yerel arayüz" FontSize="15" FontWeight="SemiBold" Margin="0,7,0,0"/>
-                                <TextBlock Text="API henüz yapılandırılmadı" Foreground="#D8AD69" FontSize="10" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                <TextBlock x:Name="ModeCardTitle" Text="Orkestra" FontSize="15" FontWeight="SemiBold" Margin="0,7,0,0"/>
+                                <TextBlock x:Name="ModeCardDetail" Text="" Foreground="#D8AD69" FontSize="10" TextWrapping="Wrap" Margin="0,5,0,0" LineHeight="16"/>
                             </StackPanel>
                         </Border>
 
                         <TextBlock Text="YAPAY ZEKÂ SAĞLAYICILARI" FontSize="10" FontWeight="SemiBold" Foreground="#92939F" Margin="2,24,0,12"/>
                         <Border Style="{StaticResource CardBorder}" Padding="12" Margin="0,0,0,8">
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock Text="OpenAI" VerticalAlignment="Center" FontSize="12"/>
-                                <TextBlock Grid.Column="1" Text="Yapılandırılmadı" Foreground="#92939F" FontSize="9" VerticalAlignment="Center"/>
-                            </Grid>
-                        </Border>
-                        <Border Style="{StaticResource CardBorder}" Padding="12" Margin="0,0,0,8">
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock Text="Claude" VerticalAlignment="Center" FontSize="12"/>
-                                <TextBlock Grid.Column="1" Text="Yapılandırılmadı" Foreground="#92939F" FontSize="9" VerticalAlignment="Center"/>
-                            </Grid>
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Ellipse x:Name="ClaudeDot" Width="7" Height="7" Fill="#555660" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="1" Text="Claude" VerticalAlignment="Center" FontSize="12"/>
+                                    <TextBlock x:Name="ClaudeBackendText" Grid.Column="2" Text="" Foreground="#92939F" FontSize="9" VerticalAlignment="Center"/>
+                                </Grid>
+                                <TextBlock x:Name="ClaudeDetailText" Text="Kontrol ediliyor…" Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="15,6,0,0"/>
+                            </StackPanel>
                         </Border>
                         <Border Style="{StaticResource CardBorder}" Padding="12">
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock Text="Gemini" VerticalAlignment="Center" FontSize="12"/>
-                                <TextBlock Grid.Column="1" Text="Yapılandırılmadı" Foreground="#92939F" FontSize="9" VerticalAlignment="Center"/>
-                            </Grid>
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Ellipse x:Name="GptDot" Width="7" Height="7" Fill="#555660" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="1" Text="GPT" VerticalAlignment="Center" FontSize="12"/>
+                                    <TextBlock x:Name="GptBackendText" Grid.Column="2" Text="" Foreground="#92939F" FontSize="9" VerticalAlignment="Center"/>
+                                </Grid>
+                                <TextBlock x:Name="GptDetailText" Text="Kontrol ediliyor…" Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="15,6,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="BU AY" FontSize="10" FontWeight="SemiBold" Foreground="#92939F" Margin="2,24,0,12"/>
+                        <Border Style="{StaticResource CardBorder}">
+                            <StackPanel>
+                                <TextBlock x:Name="MonthCostText" Text="$0.00" FontSize="15" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="MonthDetailText" Text="" Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="16"/>
+                            </StackPanel>
                         </Border>
 
                         <TextBlock Text="YEREL AJAN" FontSize="10" FontWeight="SemiBold" Foreground="#92939F" Margin="2,24,0,12"/>
@@ -345,17 +404,9 @@
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal">
                                     <Ellipse Width="7" Height="7" Fill="#D8A64E" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Hazırlık aşamasında" FontSize="11" Foreground="#D8AD69"/>
+                                    <TextBlock Text="Manuel terminal" FontSize="11" Foreground="#D8AD69"/>
                                 </StackPanel>
-                                <TextBlock Text="PowerShell yürütme kapalı" Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="0,10,0,0"/>
-                            </StackPanel>
-                        </Border>
-
-                        <TextBlock Text="AKTİF GÖREV" FontSize="10" FontWeight="SemiBold" Foreground="#92939F" Margin="2,24,0,12"/>
-                        <Border Style="{StaticResource CardBorder}">
-                            <StackPanel>
-                                <TextBlock Text="Bekleyen görev yok" FontSize="12" FontWeight="SemiBold"/>
-                                <TextBlock Text="Bir sonraki aşamada görev planlama ve adım takibi eklenecek." Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="0,7,0,0" LineHeight="17"/>
+                                <TextBlock Text="Modeller bilgisayarda işlem yapmaz. PowerShell penceresinde komutu sen yazarsın, her komut onayla çalışır." Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="0,10,0,0" LineHeight="16"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -368,7 +419,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Ellipse Width="6" Height="6" Fill="#D8A64E" Margin="0,0,7,0"/>
-                    <TextBlock Text="Arayüz hazır" Foreground="#A8A8B2" FontSize="10"/>
+                    <TextBlock x:Name="StatusBarText" Text="Hazır" Foreground="#A8A8B2" FontSize="10"/>
                     <TextBlock Text="  |  " Foreground="#555660" FontSize="10"/>
                     <TextBlock Text=".NET 10 · WPF" Foreground="#777984" FontSize="10"/>
                 </StackPanel>

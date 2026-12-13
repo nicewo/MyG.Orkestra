@@ -1,12 +1,8 @@
-﻿using System.Configuration;
-using System.Data;
+using System.IO;
 using System.Windows;
 
 namespace MyG.Orkestra.App;
 
-/// <summary>
-/// Interaction logic for App.xaml
-/// </summary>
 public partial class App : Application
 {
     /// <summary>
@@ -17,18 +13,18 @@ public partial class App : Application
     {
         try
         {
-            var root = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyGTech");
-            var oldDir = System.IO.Path.Combine(root, "JARVIS");
-            var newDir = System.IO.Path.Combine(root, "Orkestra");
-            if (System.IO.Directory.Exists(oldDir) && !System.IO.Directory.Exists(newDir))
-            {
-                System.IO.Directory.Move(oldDir, newDir);
-            }
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyGTech");
+            var oldDir = Path.Combine(root, "JARVIS");
+            var newDir = Path.Combine(root, "Orkestra");
+            if (Directory.Exists(oldDir) && !Directory.Exists(newDir))
+                Directory.Move(oldDir, newDir);
         }
-        catch
+        catch (IOException)
         {
             // Taşıma başarısız olursa uygulama yeni (boş) geçmişle açılır; eski klasör yerinde kalır.
         }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 }
-
