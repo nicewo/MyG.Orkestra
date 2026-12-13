@@ -1,0 +1,3 @@
+01-gorev-akisi.png | Görev akışı: planlanan adımlar, çağrılan araçlar ve doğrulama sonucu (demo veri)
+02-arac-izin-politikasi.png | Araç ve izin politikası: salt okunur, onaylı ve kapalı araç sınıfları (demo veri)
+03-api-ayarlari.png | API ayarları: anahtar maskeli girilir, bağlantı testi sonucu gösterilir (demo veri)

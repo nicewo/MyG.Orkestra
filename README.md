@@ -58,6 +58,14 @@ The architecture represents the planned structure. Additional projects will be i
 
 The initial milestone is a working desktop interface with text-based interaction. AI integrations, controlled local execution, and autonomous task workflows will follow in separate stages.
 
+## Ekran görüntüleri
+
+Görüntüler uydurma demo veriyle üretilmiştir (`tools\screenshots.ps1`); gerçek sohbet, anahtar veya sağlayıcı isteği içermez.
+
+![Görev akışı](docs/screenshots/01-gorev-akisi.png)
+![Araç ve izin politikası](docs/screenshots/02-arac-izin-politikasi.png)
+![API ayarları](docs/screenshots/03-api-ayarlari.png)
+
 ## Security
 
 - Least-privilege execution
