@@ -29,6 +29,9 @@ internal static class Program
             Shot.Watchdog(90);
             // PATH boşaltılır: pencere açılışındaki sağlayıcı kontrolü claude/codex'i bulamaz ve hiçbir CLI başlatılmaz.
             Environment.SetEnvironmentVariable("PATH", "");
+            // Ortamdaki gerçek anahtarlar (eski sürümün OPENAI_API_KEY'i gibi) ayarlar ekranında "kayıtlı" görünmesin.
+            Environment.SetEnvironmentVariable("OPENAI_API_KEY", null);
+            Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", null);
             Shot.UseResourcesOf(typeof(App).Assembly);
             var app = new App();
             app.InitializeComponent();
