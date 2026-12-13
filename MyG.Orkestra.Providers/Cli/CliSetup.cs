@@ -237,7 +237,7 @@ public sealed class CodexSetup(HttpClient? http = null, string? registryBase = n
     /// <summary>Kayıt deposundaki en son Windows paketi.</summary>
     public async Task<NpmManifest> GetLatestAsync(CancellationToken cancellationToken = default)
     {
-        var manifest = await _http.GetFromJsonAsync<NpmManifest>($"{_registry}/@openai/codex/{PlatformTag}", cancellationToken)
+        var manifest = await _http.GetFromJsonAsync($"{_registry}/@openai/codex/{PlatformTag}", CliJsonContext.Default.NpmManifest, cancellationToken)
                        ?? throw new InvalidOperationException("npm kayıt deposundan Codex sürüm bilgisi alınamadı.");
         if (manifest.Dist?.Tarball is null || manifest.Dist.Integrity is null || !manifest.Version.EndsWith(PlatformTag, StringComparison.Ordinal))
             throw new InvalidOperationException("Codex paket bilgisi beklenen biçimde değil.");
@@ -387,3 +387,7 @@ public sealed class NpmDist
     [JsonPropertyName("tarball")] public string? Tarball { get; set; }
     [JsonPropertyName("integrity")] public string? Integrity { get; set; }
 }
+
+/// <summary>Derleme zamanı JSON (kırpılmış/AOT derlemelerde de çalışsın).</summary>
+[JsonSerializable(typeof(NpmManifest))]
+internal sealed partial class CliJsonContext : JsonSerializerContext;
