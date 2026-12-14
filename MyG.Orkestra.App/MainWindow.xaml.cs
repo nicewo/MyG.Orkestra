@@ -377,9 +377,18 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Klasör/internet yetkileri yalnızca CLI sağlayıcılarına verilir; API sağlayıcıları düz metinle çalışır.</summary>
-    private ProviderRequest BuildRequest(string providerId, OrkSession session) =>
-        HistoryBuilder.BuildFor(providerId, session.Messages, session.Mode, _settings.MaxHistoryMessages,
-            session.GetWorkspace(), toolsSupported: _providers[providerId].Backend != "API");
+    private ProviderRequest BuildRequest(string providerId, OrkSession session)
+    {
+        var provider = _providers[providerId];
+        var ws = session.GetWorkspace();
+        // Codex Windows'ta komutları kendi sandbox'ında çalıştırır; bu sandbox kurulu değilse klasör içi okuma da
+        // engelleniyor (denendi). Sandbox'ı kapatmak klasör dışına yazmayı da açacağı için GPT'ye klasör verilmez,
+        // yalnızca internet verilir. Orkestra modunda GPT, Claude'un klasörde bulduklarını görür.
+        if (provider is CodexCliProvider && OperatingSystem.IsWindows())
+            ws = ws with { Folder = null, Access = FolderAccess.Yok };
+        return HistoryBuilder.BuildFor(providerId, session.Messages, session.Mode, _settings.MaxHistoryMessages,
+            ws, toolsSupported: provider.Backend != "API");
+    }
 
     private OrkMessage NewReply(string providerId, string turnId, bool parallel)
     {
@@ -631,6 +640,8 @@ public partial class MainWindow : Window
             ? "Modeller bu klasörde onay sormadan dosya değiştirebilir; klasör dışına yazamaz. "
             : "";
         detail += "Yaptıkları her işlem cevap balonunda listelenir.";
+        if (ws.HasFolder && _providers.TryGetValue(ProviderIds.OpenAi, out var gpt) && gpt is CodexCliProvider)
+            detail += "\nGPT (Codex) klasöre erişmez: Windows'ta Codex sandbox'ı komutları engelliyor. GPT yalnızca internet kullanır; Orkestra modunda Claude'un bulduklarını görür.";
         if (apiOnly) detail += "\nUyarı: API modunda bu yetkiler uygulanmaz (yalnızca abonelik/CLI).";
         else if (anyApi) detail += "\nAPI modundaki sağlayıcı bu yetkileri kullanmaz.";
         AccessDetail.Text = detail;
