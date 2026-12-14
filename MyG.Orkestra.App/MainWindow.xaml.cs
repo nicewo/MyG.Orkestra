@@ -346,7 +346,7 @@ public partial class MainWindow : Window
             {
                 // İstekler, cevap balonları eklenmeden önce hazırlanır (boş balon geçmişe girmesin).
                 var jobs = plan.Order.Select(id => (Provider: _providers[id],
-                    Request: HistoryBuilder.BuildFor(id, session.Messages, session.Mode, _settings.MaxHistoryMessages),
+                    Request: BuildRequest(id, session),
                     Message: NewReply(id, turnId, parallel: true))).ToList();
                 session.Messages.AddRange(jobs.Select(j => j.Message));
                 RenderChat();
@@ -357,7 +357,7 @@ public partial class MainWindow : Window
                 foreach (var id in plan.Order)
                 {
                     if (_cts!.IsCancellationRequested) break;
-                    var request = HistoryBuilder.BuildFor(id, session.Messages, session.Mode, _settings.MaxHistoryMessages);
+                    var request = BuildRequest(id, session);
                     var reply = NewReply(id, turnId, parallel: false);
                     session.Messages.Add(reply);
                     RenderChat();
@@ -375,6 +375,11 @@ public partial class MainWindow : Window
             MessageInput.Focus();
         }
     }
+
+    /// <summary>Klasör/internet yetkileri yalnızca CLI sağlayıcılarına verilir; API sağlayıcıları düz metinle çalışır.</summary>
+    private ProviderRequest BuildRequest(string providerId, OrkSession session) =>
+        HistoryBuilder.BuildFor(providerId, session.Messages, session.Mode, _settings.MaxHistoryMessages,
+            session.GetWorkspace(), toolsSupported: _providers[providerId].Backend != "API");
 
     private OrkMessage NewReply(string providerId, string turnId, bool parallel)
     {
@@ -424,6 +429,10 @@ public partial class MainWindow : Window
                     case ProviderEventKind.Error:
                         error = ev.Text;
                         break;
+                    case ProviderEventKind.Activity:
+                        (reply.Activity ??= []).Add(ev.Text);
+                        StatusBarText.Text = $"{provider.DisplayName}: {ev.Text}";
+                        break;
                 }
                 reply.Text = text.ToString();
                 bubble?.Update(reply, streaming: true);
@@ -467,6 +476,7 @@ public partial class MainWindow : Window
         ModeTekli.IsEnabled = ModeKarsilastir.IsEnabled = ModeOrkestra.IsEnabled = !sending;
         PrimaryClaude.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.Claude);
         PrimaryGpt.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.OpenAi);
+        FolderButton.IsEnabled = AccessNone.IsEnabled = AccessRead.IsEnabled = AccessWrite.IsEnabled = InternetCheck.IsEnabled = !sending;
         if (!sending && StatusBarText.Text.EndsWith("yanıtlıyor…", StringComparison.Ordinal))
             StatusBarText.Text = "Hazır";
     }
@@ -483,7 +493,8 @@ public partial class MainWindow : Window
     {
         Title = "Yeni sohbet",
         Mode = _settings.DefaultMode,
-        Primary = _settings.DefaultPrimary
+        Primary = _settings.DefaultPrimary,
+        Internet = _settings.DefaultInternet
     };
 
     private void NewChatButton_Click(object sender, RoutedEventArgs e)
@@ -520,6 +531,111 @@ public partial class MainWindow : Window
         UpdateToolbar();
     }
 
+    // ------------------------------------------------------------------ Çalışma alanı (klasör / internet)
+
+    private void FolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Modellerin çalışacağı klasörü seç",
+            InitialDirectory = Directory.Exists(_current.WorkFolder) ? _current.WorkFolder : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        var folder = dialog.FolderName;
+        if (IsRiskyFolder(folder))
+        {
+            MessageBox.Show(this, "Bu klasör çok geniş (sürücü kökü, kullanıcı klasörü veya Windows klasörü). Belirli bir proje klasörü seç.",
+                "MyG Orkestra", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        _current.WorkFolder = folder;
+        if (_current.FolderAccess == FolderAccess.Yok)
+            _current.FolderAccess = FolderAccess.Okuma;
+        SaveSessions();
+        UpdateToolbar();
+    }
+
+    private static bool IsRiskyFolder(string folder)
+    {
+        var full = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
+        var root = Path.GetPathRoot(full)?.TrimEnd(Path.DirectorySeparatorChar);
+        string[] risky =
+        [
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+        ];
+        return string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
+               || risky.Any(r => !string.IsNullOrEmpty(r) && string.Equals(full, r.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void Access_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_syncingToolbar || _current is null) return;
+        var access = sender == AccessWrite ? FolderAccess.Yazma : sender == AccessRead ? FolderAccess.Okuma : FolderAccess.Yok;
+
+        if (access != FolderAccess.Yok && string.IsNullOrWhiteSpace(_current.WorkFolder))
+        {
+            FolderButton_Click(sender, e);
+            if (string.IsNullOrWhiteSpace(_current.WorkFolder)) { UpdateToolbar(); return; }
+        }
+        if (access == FolderAccess.Yazma && _current.FolderAccess != FolderAccess.Yazma &&
+            MessageBox.Show(this,
+                $"Modeller şu klasörde ONAY SORMADAN dosya oluşturup değiştirebilecek:\n\n{_current.WorkFolder}\n\n" +
+                "Klasör dışına yazamazlar ve komut çalıştırma (kabuk) Claude'a verilmez. Değişiklikleri geri alabilmek için " +
+                "Git ile takip edilen bir klasör önerilir.\n\nYazma izni verilsin mi?",
+                "Yazma izni", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            UpdateToolbar();
+            return;
+        }
+        _current.FolderAccess = access;
+        SaveSessions();
+        UpdateToolbar();
+    }
+
+    private void Internet_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingToolbar || _current is null) return;
+        _current.Internet = InternetCheck.IsChecked == true;
+        SaveSessions();
+        UpdateWorkspaceUi();
+    }
+
+    private void UpdateWorkspaceUi()
+    {
+        var ws = _current.GetWorkspace();
+        FolderText.Text = string.IsNullOrWhiteSpace(_current.WorkFolder) ? "📁 Klasör seç…" : "📁 " + Path.GetFileName(_current.WorkFolder.TrimEnd('\\', '/'));
+        FolderButton.ToolTip = string.IsNullOrWhiteSpace(_current.WorkFolder)
+            ? "Modellerin çalışacağı klasörü seç (abonelik/CLI modunda geçerli)"
+            : _current.WorkFolder + "\n(değiştirmek için tıkla)";
+
+        var apiOnly = _providers.Count > 0 && _providers.Values.All(p => p.Backend == "API");
+        var anyApi = _providers.Values.Any(p => p.Backend == "API");
+        if (!ws.HasAnyTool)
+        {
+            AccessDot.Fill = Palette.Off;
+            AccessTitle.Text = "Yalnızca sohbet";
+            AccessDetail.Text = "Modeller dosyalara ve internete erişmez. Aşağıdan klasör ve internet izni verebilirsin.";
+            return;
+        }
+
+        AccessDot.Fill = ws.HasFolder && ws.Access == FolderAccess.Yazma ? Palette.Red : Palette.Green;
+        var parts = new List<string>();
+        if (ws.HasFolder) parts.Add(ws.Access == FolderAccess.Yazma ? "Klasör: okuma + yazma" : "Klasör: okuma");
+        if (ws.Internet) parts.Add("İnternet");
+        AccessTitle.Text = string.Join(" · ", parts);
+        var detail = ws.HasFolder ? ws.Folder + "\n" : "";
+        detail += ws.Access == FolderAccess.Yazma && ws.HasFolder
+            ? "Modeller bu klasörde onay sormadan dosya değiştirebilir; klasör dışına yazamaz. "
+            : "";
+        detail += "Yaptıkları her işlem cevap balonunda listelenir.";
+        if (apiOnly) detail += "\nUyarı: API modunda bu yetkiler uygulanmaz (yalnızca abonelik/CLI).";
+        else if (anyApi) detail += "\nAPI modundaki sağlayıcı bu yetkileri kullanmaz.";
+        AccessDetail.Text = detail;
+    }
+
     private void UpdateToolbar()
     {
         _syncingToolbar = true;
@@ -532,11 +648,16 @@ public partial class MainWindow : Window
             PrimaryGpt.IsChecked = _current.Primary == ProviderIds.OpenAi;
             PrimaryClaude.IsEnabled = _providers.ContainsKey(ProviderIds.Claude);
             PrimaryGpt.IsEnabled = _providers.ContainsKey(ProviderIds.OpenAi);
+            AccessNone.IsChecked = _current.FolderAccess == FolderAccess.Yok;
+            AccessRead.IsChecked = _current.FolderAccess == FolderAccess.Okuma;
+            AccessWrite.IsChecked = _current.FolderAccess == FolderAccess.Yazma;
+            InternetCheck.IsChecked = _current.Internet;
         }
         finally
         {
             _syncingToolbar = false;
         }
+        UpdateWorkspaceUi();
 
         var showPrimary = _current.Mode != ChatMode.Karsilastir;
         var visibility = showPrimary ? Visibility.Visible : Visibility.Collapsed;

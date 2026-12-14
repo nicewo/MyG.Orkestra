@@ -24,6 +24,7 @@ public sealed class SettingsWindow : Window
     private readonly ComboBox _defaultPrimary = new();
     private readonly TextBox _maxHistory = new();
     private readonly TextBox _budget = new();
+    private readonly CheckBox _defaultInternet = new() { Content = "Yeni oturumlarda internet açık başlasın", Foreground = Palette.Text, VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>Diskteki ayarların taze kopyası üzerinde çalışılır; Kaydet'e basılmadan hiçbir şey değişmez.</summary>
     public SettingsWindow(UpdateService? updates = null) : this(OrkSettings.Load(), updates)
@@ -71,6 +72,8 @@ public sealed class SettingsWindow : Window
 
         root.Children.Add(Row("Yeni oturum modu", _defaultMode));
         root.Children.Add(Row("Yeni oturumda ilk konuşan", _defaultPrimary));
+        _defaultInternet.IsChecked = _settings.DefaultInternet;
+        root.Children.Add(Row("İnternet", _defaultInternet));
         root.Children.Add(Row("Gönderilecek en fazla geçmiş mesaj", _maxHistory));
         root.Children.Add(Hint("Her istekte sohbetin son N mesajı gönderilir. Küçük sayı = daha az token.", new Thickness(220, -4, 0, 10)));
         root.Children.Add(Row("Claude CLI istek başı bütçe ($)", _budget));
@@ -138,6 +141,7 @@ public sealed class SettingsWindow : Window
         _settings.DefaultMode = (ChatMode)((ComboBoxItem)_defaultMode.SelectedItem).Tag;
         _settings.DefaultPrimary = (string)((ComboBoxItem)_defaultPrimary.SelectedItem).Tag;
         _settings.MaxHistoryMessages = maxHistory;
+        _settings.DefaultInternet = _defaultInternet.IsChecked == true;
         _settings.ClaudeMaxBudgetUsdPerRequest = budget;
 
         try

@@ -123,6 +123,57 @@
             </Setter>
         </Style>
 
+        <Style x:Key="ChipCheck" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#C4C4CD"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Root" Background="#18191E" BorderBrush="#303139" BorderThickness="1" CornerRadius="14" Padding="12,5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#24252B"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#16242C"/>
+                                <Setter TargetName="Root" Property="BorderBrush" Value="#2D9CFF"/>
+                                <Setter Property="Foreground" Value="#6FBBFF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ChipButton" TargetType="Button">
+            <Setter Property="Foreground" Value="#C4C4CD"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root" Background="#18191E" BorderBrush="#303139" BorderThickness="1" CornerRadius="14" Padding="12,5">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#24252B"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="CardBorder" TargetType="Border">
             <Setter Property="Background" Value="#18191E"/>
             <Setter Property="BorderBrush" Value="#303139"/>
@@ -335,6 +386,29 @@
                             <RadioButton x:Name="PrimaryGpt" Content="GPT" GroupName="Primary" Style="{StaticResource ChipRadio}" Checked="Primary_Checked" Margin="0"/>
                         </StackPanel>
                     </Grid>
+                    <Grid Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="ERİŞİM" Foreground="#777984" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,10,0"/>
+                            <Button x:Name="FolderButton" Style="{StaticResource ChipButton}" Click="FolderButton_Click" MaxWidth="300" Margin="0,0,8,0"
+                                    ToolTip="Modellerin çalışacağı klasörü seç (abonelik/CLI modunda geçerli)">
+                                <TextBlock x:Name="FolderText" Text="📁 Klasör seç…" TextTrimming="CharacterEllipsis"/>
+                            </Button>
+                            <RadioButton x:Name="AccessNone" Content="Yok" GroupName="Access" Style="{StaticResource ChipRadio}" Checked="Access_Checked"
+                                         ToolTip="Klasöre erişim yok"/>
+                            <RadioButton x:Name="AccessRead" Content="Okuma" GroupName="Access" Style="{StaticResource ChipRadio}" Checked="Access_Checked"
+                                         ToolTip="Klasördeki dosyaları okuyabilir ve arayabilir"/>
+                            <RadioButton x:Name="AccessWrite" Content="Yazma" GroupName="Access" Style="{StaticResource ChipRadio}" Checked="Access_Checked"
+                                         ToolTip="Okuma + yalnızca bu klasörün içinde dosya oluşturma/değiştirme (onay sormadan)"/>
+                        </StackPanel>
+                        <CheckBox x:Name="InternetCheck" Grid.Column="2" Content="🌐 İnternet" Style="{StaticResource ChipCheck}" VerticalAlignment="Center"
+                                  Checked="Internet_Changed" Unchecked="Internet_Changed"
+                                  ToolTip="Web araması ve sayfa okuma (abonelik/CLI modunda geçerli)"/>
+                    </Grid>
                     <Border Background="#18191E" BorderBrush="#41424B" BorderThickness="1" CornerRadius="10" Padding="10">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -405,14 +479,14 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Text="YEREL AJAN" FontSize="10" FontWeight="SemiBold" Foreground="#92939F" Margin="2,24,0,12"/>
+                        <TextBlock Text="MODELLERİN YETKİLERİ" FontSize="10" FontWeight="SemiBold" Foreground="#92939F" Margin="2,24,0,12"/>
                         <Border Style="{StaticResource CardBorder}">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="7" Height="7" Fill="#D8A64E" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Manuel terminal" FontSize="11" Foreground="#D8AD69"/>
+                                    <Ellipse x:Name="AccessDot" Width="7" Height="7" Fill="#555660" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="AccessTitle" Text="Yalnızca sohbet" FontSize="11" Foreground="#D8AD69"/>
                                 </StackPanel>
-                                <TextBlock Text="Modeller bilgisayarda işlem yapmaz. PowerShell penceresinde komutu sen yazarsın, her komut onayla çalışır." Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="0,10,0,0" LineHeight="16"/>
+                                <TextBlock x:Name="AccessDetail" Text="" Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="0,10,0,0" LineHeight="16"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>

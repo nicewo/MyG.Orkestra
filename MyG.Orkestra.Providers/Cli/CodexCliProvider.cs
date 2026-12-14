@@ -31,8 +31,9 @@ public sealed class CodexCliProvider(ProviderSettings settings, string workDirec
     public async Task<ProviderStatus> CheckAsync(CancellationToken cancellationToken = default) =>
         (await new CodexSetup().CheckAsync(Executable, cancellationToken)).ToStatus();
 
-    public IReadOnlyList<string> BuildArguments()
+    public IReadOnlyList<string> BuildArguments(Workspace? workspace = null)
     {
+        var ws = workspace ?? Workspace.None;
         var args = new List<string>
         {
             "exec",
@@ -43,8 +44,11 @@ public sealed class CodexCliProvider(ProviderSettings settings, string workDirec
             // Kullanıcının ~/.codex/config.toml'u (ör. API dönemi kalma model = "gpt-5.5") Orkestra'yı etkilemesin;
             // giriş bilgisi yine CODEX_HOME'dan okunur. Model gerekirse Ayarlar'daki CLI modeliyle verilir.
             "--ignore-user-config",
-            "--sandbox", "read-only",
-            "--cd", workDirectory
+            // Yazma yalnızca çalışma klasörüne (workspace-write); aksi halde salt okunur.
+            "--sandbox", ws.HasFolder && ws.Access == FolderAccess.Yazma ? "workspace-write" : "read-only",
+            "--cd", ws.HasFolder ? ws.Folder! : workDirectory,
+            // Web araması açıkça açılır/kapatılır (Codex'in varsayılanına bırakılmaz).
+            "-c", ws.Internet ? "web_search=\"live\"" : "web_search=\"disabled\""
         };
         if (!string.IsNullOrWhiteSpace(settings.CliModel))
             args.AddRange(["--model", settings.CliModel.Trim()]);
@@ -59,8 +63,11 @@ public sealed class CodexCliProvider(ProviderSettings settings, string workDirec
             "Codex CLI (codex) bulunamadı. PowerShell'de kurup ChatGPT hesabınla giriş yap:\n" +
             "npm install -g @openai/codex\ncodex login");
 
+        var ws = request.Workspace;
+        if (ws.HasFolder && !Directory.Exists(ws.Folder))
+            throw new DirectoryNotFoundException($"Çalışma klasörü bulunamadı: {ws.Folder}");
         Directory.CreateDirectory(workDirectory);
-        var psi = CliProcess.CreateStartInfo(exe, BuildArguments(), workDirectory);
+        var psi = CliProcess.CreateStartInfo(exe, BuildArguments(ws), ws.HasFolder ? ws.Folder! : workDirectory);
         // Ortamdaki API anahtarı abonelik girişinin önüne geçmesin (eski Orkestra OPENAI_API_KEY yazıyordu).
         psi.Environment.Remove("OPENAI_API_KEY");
         psi.Environment.Remove("CODEX_API_KEY");
@@ -114,6 +121,10 @@ public sealed class CodexStreamParser
                     else _messages.Add((id, text));
                     yield return ProviderEvent.Snapshot(string.Join("\n\n", _messages.Select(m => m.Text).Where(t => t.Length > 0)));
                 }
+                else if (type == "item.completed" && Describe(itemType, item) is { } act)
+                {
+                    yield return ProviderEvent.Act(act);
+                }
                 else if (itemType == "command_execution" && type == "item.started")
                 {
                     yield return ProviderEvent.Status("GPT komut çalıştırıyor: " + ClaudeStreamParser.Str(item, "command"));
@@ -151,6 +162,38 @@ public sealed class CodexStreamParser
                     yield return ProviderEvent.Status("GPT bağlantıyı yeniden deniyor…");
                 break;
             }
+        }
+    }
+
+    /// <summary>Tamamlanan Codex öğesini okunur işlem satırına çevirir (mesaj/düşünme öğeleri hariç).</summary>
+    internal static string? Describe(string? itemType, JsonElement item)
+    {
+        switch (itemType)
+        {
+            case "command_execution":
+            {
+                var cmd = ClaudeStreamParser.Str(item, "command") ?? "";
+                if (cmd.Length > 90) cmd = cmd[..87] + "…";
+                var failed = item.TryGetProperty("exit_code", out var code) && code.ValueKind == JsonValueKind.Number && code.GetInt32() != 0;
+                return (failed ? "⛔ Komut başarısız: " : "💻 Komut: ") + cmd;
+            }
+            case "file_change":
+            {
+                if (!item.TryGetProperty("changes", out var changes) || changes.ValueKind != JsonValueKind.Array) return "✏️ Dosya değiştirdi";
+                var files = changes.EnumerateArray()
+                    .Select(c => (Path: ClaudeStreamParser.Str(c, "path") ?? "?", Kind: ClaudeStreamParser.Str(c, "kind")))
+                    .Select(c => (c.Kind switch { "add" => "+", "delete" => "−", _ => "~" }) + System.IO.Path.GetFileName(c.Path))
+                    .ToList();
+                return "✏️ Dosya değişikliği: " + string.Join(", ", files.Take(6)) + (files.Count > 6 ? $" (+{files.Count - 6})" : "");
+            }
+            case "web_search":
+                return "🌐 Web araması: " + (ClaudeStreamParser.Str(item, "query") ?? "");
+            case "mcp_tool_call":
+                return "⚙ Araç: " + (ClaudeStreamParser.Str(item, "tool") ?? "");
+            case "error":
+                return null;
+            default:
+                return null;
         }
     }
 

@@ -52,6 +52,8 @@ public sealed class OrkMessage
     public long? CachedTokens { get; set; }
     public double? CostUsd { get; set; }
     public double? DurationSeconds { get; set; }
+    /// <summary>Modelin yaptığı işlemler (okunan dosya, web araması, değiştirilen dosya…).</summary>
+    public List<string>? Activity { get; set; }
 
     // --- Eski (MyG JARVIS / ilk Orkestra) kayıt biçimi; sadece okumada kullanılır ---
     [JsonPropertyName("Sender"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -87,6 +89,25 @@ public sealed class OrkMessage
     }
 }
 
+/// <summary>Modellerin seçilen klasöre erişim düzeyi.</summary>
+public enum FolderAccess
+{
+    /// <summary>Klasör erişimi yok.</summary>
+    Yok,
+    /// <summary>Dosyaları okuyabilir, arayabilir.</summary>
+    Okuma,
+    /// <summary>Okuma + yalnızca bu klasörün içinde dosya oluşturma/değiştirme.</summary>
+    Yazma
+}
+
+/// <summary>Bir oturumda modellere verilen yetkiler (yalnızca abonelik/CLI sağlayıcılarında uygulanır).</summary>
+public sealed record Workspace(string? Folder, FolderAccess Access, bool Internet)
+{
+    public static readonly Workspace None = new(null, FolderAccess.Yok, false);
+    public bool HasFolder => Access != FolderAccess.Yok && !string.IsNullOrWhiteSpace(Folder);
+    public bool HasAnyTool => HasFolder || Internet;
+}
+
 public sealed class OrkSession
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -96,4 +117,10 @@ public sealed class OrkSession
     public string Primary { get; set; } = ProviderIds.Claude;
     public DateTime Created { get; set; } = DateTime.Now;
     public List<OrkMessage> Messages { get; set; } = [];
+    /// <summary>Modellerin çalışacağı klasör (boşsa yok).</summary>
+    public string? WorkFolder { get; set; }
+    public FolderAccess FolderAccess { get; set; } = FolderAccess.Yok;
+    public bool Internet { get; set; }
+
+    public Workspace GetWorkspace() => new(WorkFolder, FolderAccess, Internet);
 }

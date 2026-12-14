@@ -13,7 +13,9 @@ public enum ProviderEventKind
     /// <summary>Sağlayıcının bildirdiği hata. Akış bu olaydan sonra biter.</summary>
     Error,
     /// <summary>Gerçek model adı (CLI takma ad kullanıldığında).</summary>
-    Model
+    Model,
+    /// <summary>Modelin yaptığı bir işlem (dosya okuma, web araması, dosya değiştirme…); balonda listelenir.</summary>
+    Activity
 }
 
 public sealed record ProviderEvent(ProviderEventKind Kind, string Text = "")
@@ -28,6 +30,7 @@ public sealed record ProviderEvent(ProviderEventKind Kind, string Text = "")
     public static ProviderEvent Status(string text) => new(ProviderEventKind.Status, text);
     public static ProviderEvent Error(string text) => new(ProviderEventKind.Error, text);
     public static ProviderEvent ModelName(string text) => new(ProviderEventKind.Model, text);
+    public static ProviderEvent Act(string text) => new(ProviderEventKind.Activity, text);
 }
 
 /// <summary>Sağlayıcıyı hazır hale getirmek için kullanıcıya sunulacak adım.</summary>

@@ -43,6 +43,8 @@ public sealed class OrkSettings
     public ProviderSettings OpenAi { get; set; } = new() { ApiModel = "gpt-6-astra" };
     public ChatMode DefaultMode { get; set; } = ChatMode.Orkestra;
     public string DefaultPrimary { get; set; } = ProviderIds.Claude;
+    /// <summary>Yeni oturumlarda internet (web araması / sayfa okuma) açık başlasın mı.</summary>
+    public bool DefaultInternet { get; set; } = true;
     /// <summary>Her istekte gönderilecek en fazla geçmiş mesaj sayısı (token tasarrufu).</summary>
     public int MaxHistoryMessages { get; set; } = HistoryBuilder.DefaultMaxMessages;
     /// <summary>Claude CLI tek istekte bu tutarı aşamaz (--max-budget-usd). 0 = sınır yok.</summary>

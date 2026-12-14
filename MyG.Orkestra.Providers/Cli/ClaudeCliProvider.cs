@@ -30,21 +30,34 @@ public sealed class ClaudeCliProvider(ProviderSettings settings, double maxBudge
     public async Task<ProviderStatus> CheckAsync(CancellationToken cancellationToken = default) =>
         (await new ClaudeSetup().CheckAsync(Executable, cancellationToken)).ToStatus();
 
-    public IReadOnlyList<string> BuildArguments(string systemPromptFile)
+    public IReadOnlyList<string> BuildArguments(string systemPromptFile, Workspace? workspace = null)
     {
+        var ws = workspace ?? Workspace.None;
+        var tools = new List<string>();
+        if (ws.HasFolder) tools.AddRange(["Read", "Glob", "Grep"]);
+        if (ws.HasFolder && ws.Access == FolderAccess.Yazma) tools.AddRange(["Edit", "Write"]);
+        if (ws.Internet) tools.AddRange(["WebSearch", "WebFetch"]);
+
         var args = new List<string>
         {
             "-p",
             "--output-format", "stream-json",
             "--verbose",
             "--include-partial-messages",
-            "--tools", "",
+            // Kabuk (Bash) hiçbir zaman verilmez; boş liste = araç yok.
+            "--tools", string.Join(",", tools),
             "--strict-mcp-config",
             "--setting-sources", "",
             "--disable-slash-commands",
             "--no-session-persistence",
+            // Arka planda onay verecek kimse yok: izin isteyen her şey (ör. klasör dışı okuma) otomatik reddedilir.
+            "--permission-prompts", "none",
             "--system-prompt-file", systemPromptFile
         };
+        if (ws.Internet)
+            args.AddRange(["--allowedTools", "WebSearch,WebFetch"]);
+        if (ws.HasFolder && ws.Access == FolderAccess.Yazma)
+            args.AddRange(["--permission-mode", "acceptEdits"]); // düzenlemeler yalnızca çalışma klasöründe otomatik kabul
         if (!string.IsNullOrWhiteSpace(settings.CliModel))
             args.AddRange(["--model", settings.CliModel.Trim()]);
         if (maxBudgetUsd > 0)
@@ -59,12 +72,18 @@ public sealed class ClaudeCliProvider(ProviderSettings settings, double maxBudge
             "Claude Code (claude) bulunamadı. PowerShell'de kurup bir kez giriş yap:\n" +
             "irm https://claude.ai/install.ps1 | iex\nclaude");
 
+        var ws = request.Workspace;
+        if (ws.HasFolder && !Directory.Exists(ws.Folder))
+            throw new DirectoryNotFoundException($"Çalışma klasörü bulunamadı: {ws.Folder}");
+        // Klasör erişimi varsa Claude o klasörde çalışır (göreli yollar ve izin sınırı oraya göre).
+        var cwd = ws.HasFolder ? ws.Folder! : workDirectory;
+
         Directory.CreateDirectory(workDirectory);
         var promptFile = Path.Combine(workDirectory, $"sistem-{Guid.NewGuid():N}.txt");
         await File.WriteAllTextAsync(promptFile, request.SystemPrompt, cancellationToken);
         try
         {
-            var psi = CliProcess.CreateStartInfo(exe, BuildArguments(promptFile), workDirectory);
+            var psi = CliProcess.CreateStartInfo(exe, BuildArguments(promptFile, ws), cwd);
             // Ortamda ANTHROPIC_API_KEY varsa Claude Code abonelik yerine API'den ücretlendirir; abonelik modunda kaldır.
             psi.Environment.Remove("ANTHROPIC_API_KEY");
             psi.Environment.Remove("ANTHROPIC_AUTH_TOKEN");
@@ -87,6 +106,10 @@ public sealed class ClaudeCliProvider(ProviderSettings settings, double maxBudge
 public sealed class ClaudeStreamParser
 {
     private bool _sawDelta;
+    private bool _textInTurn;
+    private bool _anyText;
+    private readonly Dictionary<string, string> _toolNames = [];
+    private readonly HashSet<string> _reportedTools = [];
 
     public IEnumerable<ProviderEvent> Parse(string line)
     {
@@ -120,12 +143,35 @@ public sealed class ClaudeStreamParser
                 break;
 
             case "stream_event":
-                if (root.TryGetProperty("event", out var ev) && Str(ev, "type") == "content_block_delta"
+                if (!root.TryGetProperty("event", out var ev)) break;
+                if (Str(ev, "type") == "message_start")
+                {
+                    _textInTurn = false; // araç kullanımından sonra yeni bir yanıt turu başlıyor
+                }
+                else if (Str(ev, "type") == "content_block_delta"
                     && ev.TryGetProperty("delta", out var delta) && Str(delta, "type") == "text_delta"
                     && Str(delta, "text") is { Length: > 0 } text)
                 {
                     _sawDelta = true;
+                    if (_anyText && !_textInTurn)
+                        yield return ProviderEvent.Delta("\n\n");
+                    _textInTurn = _anyText = true;
                     yield return ProviderEvent.Delta(text);
+                }
+                break;
+
+            case "user":
+                // Araç sonuçları: reddedilen / hata veren işlemleri göster.
+                if (root.TryGetProperty("message", out var userMsg) && userMsg.TryGetProperty("content", out var parts)
+                    && parts.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var part in parts.EnumerateArray())
+                    {
+                        if (Str(part, "type") != "tool_result" || !(part.TryGetProperty("is_error", out var isErr) && isErr.ValueKind == JsonValueKind.True))
+                            continue;
+                        var name = Str(part, "tool_use_id") is { } id && _toolNames.TryGetValue(id, out var n) ? n : "işlem";
+                        yield return ProviderEvent.Act($"⛔ {name} yapılamadı (izin yok veya hata)");
+                    }
                 }
                 break;
 
@@ -134,7 +180,10 @@ public sealed class ClaudeStreamParser
                 // Akış parçaları geldiyse tam mesaj tekrar eklenmez; gelmediyse (eski sürüm vb.) buradan alınır.
                 // API hata mesajları ("Authentication error" gibi) cevap metni sayılmaz; result satırı hatayı bildirir.
                 var isApiError = root.TryGetProperty("is_api_error_message", out var apiErr) && apiErr.ValueKind == JsonValueKind.True;
-                if (!_sawDelta && !isApiError && root.TryGetProperty("message", out var message))
+                if (!root.TryGetProperty("message", out var message)) break;
+                foreach (var act in ToolUses(message))
+                    yield return act;
+                if (!_sawDelta && !isApiError)
                 {
                     var full = string.Concat(TextParts(message));
                     if (full.Length > 0) yield return ProviderEvent.Snapshot(full);
@@ -168,6 +217,46 @@ public sealed class ClaudeStreamParser
                 break;
             }
         }
+    }
+
+    /// <summary>assistant mesajındaki tool_use bloklarını okunur işlem satırlarına çevirir.</summary>
+    private IEnumerable<ProviderEvent> ToolUses(JsonElement message)
+    {
+        if (!message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+            yield break;
+        foreach (var part in content.EnumerateArray())
+        {
+            if (Str(part, "type") != "tool_use") continue;
+            var id = Str(part, "id") ?? Guid.NewGuid().ToString();
+            if (!_reportedTools.Add(id)) continue;
+            var name = Str(part, "name") ?? "araç";
+            _toolNames[id] = name;
+            var input = part.TryGetProperty("input", out var i) ? i : default;
+            yield return ProviderEvent.Act(Describe(name, input));
+        }
+    }
+
+    internal static string Describe(string tool, JsonElement input)
+    {
+        string? Arg(string n) => input.ValueKind == JsonValueKind.Object ? Str(input, n) : null;
+        static string Short(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            var trimmed = path.TrimEnd('/', '\\');
+            var name = trimmed[(trimmed.LastIndexOfAny(['/', '\\']) + 1)..]; // Windows ve Unix ayracı
+            return name.Length > 0 ? name : path;
+        }
+        return tool switch
+        {
+            "Read" => $"📄 Okudu: {Short(Arg("file_path"))}",
+            "Glob" => $"🗂 Dosya aradı: {Arg("pattern")}",
+            "Grep" => $"🔍 İçerik aradı: {Arg("pattern")}",
+            "Edit" => $"✏️ Değiştirdi: {Short(Arg("file_path"))}",
+            "Write" => $"📝 Yazdı: {Short(Arg("file_path"))}",
+            "WebSearch" => $"🌐 Web araması: {Arg("query")}",
+            "WebFetch" => $"🌐 Sayfa okudu: {Arg("url")}",
+            _ => $"⚙ {tool}"
+        };
     }
 
     private static IEnumerable<string> TextParts(JsonElement message)

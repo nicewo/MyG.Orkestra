@@ -49,6 +49,7 @@ internal sealed class MessageBubble : Border
         TextWrapping = TextWrapping.Wrap,
         Foreground = Palette.Text
     };
+    private readonly TextBlock _activity = new() { FontSize = 11, Foreground = Palette.Muted, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap, LineHeight = 17 };
     private readonly TextBlock _footer = new() { FontSize = 10, Foreground = Palette.Muted, Margin = new Thickness(0, 9, 0, 0), TextWrapping = TextWrapping.Wrap };
 
     public MessageBubble(OrkMessage message)
@@ -64,6 +65,7 @@ internal sealed class MessageBubble : Border
 
         var content = new StackPanel();
         content.Children.Add(_header);
+        content.Children.Add(_activity);
         content.Children.Add(_body);
         content.Children.Add(_footer);
         Child = content;
@@ -78,8 +80,14 @@ internal sealed class MessageBubble : Border
         _header.Foreground = header;
         _header.Text = Header(m);
 
+        var activity = m.Activity is { Count: > 0 } list
+            ? string.Join("\n", list.Count > 12 ? list.Take(5).Append($"… {list.Count - 10} işlem daha …").Concat(list.TakeLast(5)) : list)
+            : "";
+        _activity.Text = activity;
+        _activity.Visibility = activity.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
         var waiting = streaming && m.Text.Length == 0;
-        _body.Text = waiting ? "yazıyor…" : m.Text;
+        _body.Text = waiting ? (m.Activity is { Count: > 0 } ? "çalışıyor…" : "yazıyor…") : m.Text;
         _body.Foreground = waiting ? Palette.Muted : Palette.Text;
 
         var footer = streaming ? "" : Footer(m);

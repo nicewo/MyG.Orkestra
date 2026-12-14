@@ -10,6 +10,9 @@ public sealed record HistoryItem(HistoryRole Role, string Text);
 /// <summary>Bir sağlayıcıya gönderilecek hazır istek.</summary>
 public sealed record ProviderRequest(string SystemPrompt, IReadOnlyList<HistoryItem> History)
 {
+    /// <summary>Klasör / internet yetkileri. Yalnızca CLI sağlayıcıları uygular; API sağlayıcıları yok sayar.</summary>
+    public Workspace Workspace { get; init; } = Workspace.None;
+
     /// <summary>
     /// Tek parça metin isteyen CLI'ler için sohbeti düz metne çevirir. Geçmiş sadece sona eklenerek
     /// büyüdüğü için önek değişmez; sağlayıcının prompt önbelleği çalışmaya devam eder.
@@ -54,8 +57,9 @@ public static class HistoryBuilder
     public const int DefaultMaxMessages = 40;
 
     public static ProviderRequest BuildFor(string targetId, IEnumerable<OrkMessage> log, ChatMode mode,
-        int maxMessages = DefaultMaxMessages)
+        int maxMessages = DefaultMaxMessages, Workspace? workspace = null, bool toolsSupported = true)
     {
+        var ws = toolsSupported ? workspace ?? Workspace.None : Workspace.None;
         var items = new List<HistoryItem>();
         foreach (var m in log.Where(m => !m.IsError && m.Author != ProviderIds.System).TakeLast(maxMessages))
         {
@@ -75,18 +79,35 @@ public static class HistoryBuilder
         while (items.Count > 0 && items[0].Role == HistoryRole.Assistant)
             items.RemoveAt(0);
 
-        return new ProviderRequest(SystemPrompt(targetId, mode), items);
+        return new ProviderRequest(SystemPrompt(targetId, mode, ws), items) { Workspace = ws };
     }
 
-    public static string SystemPrompt(string targetId, ChatMode mode)
+    public static string SystemPrompt(string targetId, ChatMode mode, Workspace? workspace = null)
     {
+        var ws = workspace ?? Workspace.None;
         var me = ProviderIds.DisplayName(targetId);
         var other = targetId == ProviderIds.Claude ? "GPT" : "Claude";
         var sb = new StringBuilder();
         sb.AppendLine($"Sen MyG Orkestra adlı masaüstü uygulamasında konuşan {me} modelisin.");
         sb.AppendLine("Kullanıcı Türkçe konuşan bir elektronik/otomasyon mühendisi (PLC, gömülü sistemler, C#, makine elektriği).");
         sb.AppendLine("Türkçe, pratik ve saha koşullarını gözeten yanıt ver; gerçek bağlantı, parametre ve protokol detaylarını teoriden önde tut.");
-        sb.AppendLine("Bilmediğin şeyi uydurma; emin olmadığın yeri belirt. Bu sohbette bilgisayarda işlem yapma yetkin yok, yalnızca yanıt yaz.");
+        sb.AppendLine("Bilmediğin şeyi uydurma; emin olmadığın yeri belirt.");
+        if (!ws.HasAnyTool)
+        {
+            sb.AppendLine("Bu sohbette bilgisayarda işlem yapma ve internete erişme yetkin yok; yalnızca yanıt yaz.");
+        }
+        else
+        {
+            if (ws.HasFolder)
+                sb.AppendLine(ws.Access == FolderAccess.Yazma
+                    ? $"Çalışma klasörün: {ws.Folder}. Bu klasördeki dosyaları okuyabilir, arayabilir ve yalnızca bu klasörün içinde dosya oluşturup değiştirebilirsin. Klasör dışına yazma. Değiştirdiğin her dosyayı yanıtında listele; büyük veya geri alınması zor değişikliklerden önce ne yapacağını açıkla."
+                    : $"Çalışma klasörün: {ws.Folder}. Bu klasördeki dosyaları okuyabilir ve arayabilirsin; dosya değiştirme yetkin yok.");
+            else
+                sb.AppendLine("Bilgisayardaki dosyalara erişimin yok.");
+            sb.AppendLine(ws.Internet
+                ? "İnternette arama yapabilir ve sayfa okuyabilirsin; güncel bilgi gerektiğinde kullan ve kaynağını belirt."
+                : "İnternet erişimin yok.");
+        }
         sb.AppendLine($"Sohbette {other} modeli de bulunabilir; onun mesajları [{other} yanıtı] etiketiyle gelir.");
         if (mode == ChatMode.Orkestra)
         {
