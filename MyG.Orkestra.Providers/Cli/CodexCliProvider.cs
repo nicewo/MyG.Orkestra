@@ -48,7 +48,10 @@ public sealed class CodexCliProvider(ProviderSettings settings, string workDirec
             "--sandbox", ws.HasFolder && ws.Access == FolderAccess.Yazma ? "workspace-write" : "read-only",
             "--cd", ws.HasFolder ? ws.Folder! : workDirectory,
             // Web araması açıkça açılır/kapatılır (Codex'in varsayılanına bırakılmaz).
-            "-c", ws.Internet ? "web_search=\"live\"" : "web_search=\"disabled\""
+            "-c", ws.Internet ? "web_search=\"live\"" : "web_search=\"disabled\"",
+            // codex exec onay soramaz (soracak kimse yok) ve onay isteyen her komutu reddeder; komutlar onaysız ama
+            // yukarıdaki sandbox sınırları içinde çalışır (salt okunur / yalnızca çalışma klasörüne yazma).
+            "-c", "approval_policy=\"never\""
         };
         if (!string.IsNullOrWhiteSpace(settings.CliModel))
             args.AddRange(["--model", settings.CliModel.Trim()]);

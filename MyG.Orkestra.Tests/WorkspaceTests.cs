@@ -56,7 +56,8 @@ public class WorkspaceArgumentTests
         var args = Codex().BuildArguments(new Workspace("/proje", access, internet));
         Assert.Equal(sandbox, Arg(args, "--sandbox"));
         Assert.Equal(cd, Arg(args, "--cd"));
-        Assert.Equal(web, Arg(args, "-c"));
+        Assert.Contains(web, args);
+        Assert.Contains("approval_policy=\"never\"", args);
         Assert.DoesNotContain(args, a => a.Contains("danger", StringComparison.OrdinalIgnoreCase));
     }
 }
