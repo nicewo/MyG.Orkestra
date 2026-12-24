@@ -86,6 +86,8 @@ MyG.Orkestra/
 Veriler: `%LOCALAPPDATA%\MyGTech\Orkestra\` altında `chats.json` (geçmiş), `settings.json` (ayarlar, anahtarlar şifreli),
 `cli-calisma\` (CLI'lerin çalıştığı boş klasör).
 
+Çökme kaydı: yakalanmayan hatalar `%LOCALAPPDATA%\MyGTech\Orkestra\crash.log` dosyasına yazılır; arayüz hatasında program açık kalır.
+
 ## Sürüm yayınlama
 
 `main`'e uygulama dosyalarını değiştiren her push'ta GitHub Actions paketi Velopack ile üretip `v1.0.<çalıştırma no>` adıyla

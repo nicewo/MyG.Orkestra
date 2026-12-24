@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using MyG.Orkestra.App.Services;
 
 namespace MyG.Orkestra.App;
 
@@ -26,5 +27,11 @@ public partial class App : Application
         catch (UnauthorizedAccessException)
         {
         }
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        CrashLog.Install(this, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyGTech", "Orkestra"));
     }
 }

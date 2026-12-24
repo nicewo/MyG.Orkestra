@@ -1,10 +1,3 @@
-# Çökme kaydı
-model: haiku
-max_turns: 15
-
-Program çökünce iz bırakmıyor. `MyG.Orkestra.App/Services/CrashLog.cs` dosyasını aşağıdaki kodla oluştur (NAMESPACE = `MyG.Orkestra.App.Services`):
-
-```csharp
 using System.IO;
 using System.Windows;
 
@@ -38,17 +31,3 @@ internal static class CrashLog
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }
-```
-
-`MyG.Orkestra.App/App.xaml.cs` içinde `OnStartup`'ta `base.OnStartup(e);` satırından hemen sonra `CrashLog.Install(this, <klasör>);` çağır. Klasör: `Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyGTech", "Orkestra")`
-`App` sınıfında `OnStartup` yoksa `protected override void OnStartup(StartupEventArgs e)` ekle; `App.xaml` içindeki `StartupUri` aynen kalır.
-Başka dosyaya dokunma.
-
-## Ortak kurallar
-- Arayüz metinleri Türkçe, mevcut tema ve stil kaynakları kullanılır. Yeni NuGet paketi yalnız görev açıkça isterse.
-- Kayıtlı ayar ve dosya biçimleri geriye uyumlu kalır (yeni alanlar isteğe bağlı).
-- Yeni mantık arayüzden ayrı bir sınıfta olur ve test edilir.
-- Kullanıcıya görünen yeni özellik README'ye 1-2 satırla eklenir. Uydurma teknik veri (register, sipariş no, arıza kodu) yazılmaz.
-
-## Verify
-`dotnet build MyG.Orkestra.slnx -v q -nologo` ve `dotnet test --solution MyG.Orkestra.slnx --no-build` (olmazsa `dotnet test --project MyG.Orkestra.Tests`)
