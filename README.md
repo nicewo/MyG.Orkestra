@@ -22,13 +22,14 @@ Modeller ister aboneliğin üzerinden (resmi `claude` ve `codex` CLI'leri), iste
 - **`@` ile yönlendirme:** Mesaja `@claude`, `@gpt` veya `@ikisi` yazarak tek seferlik hedef seçilir.
 - **İki bağlantı türü (model başına seçilir)**
   - **Abonelik (CLI):** Claude Code (`claude -p`) ve Codex CLI (`codex exec`) arka planda çalıştırılır; ek API ücreti çıkmaz.
-    Sohbet için hafif çalışır: araç yok, MCP yok, proje ayarı/CLAUDE.md yüklenmez, oturum diske yazılmaz, kısa sistem talimatı.
+    Sohbet için hafif çalışır: MCP yok, proje ayarı/CLAUDE.md yüklenmez, oturum diske yazılmaz, kısa sistem talimatı. Araçlar yalnızca izin verilirse açılır (bkz. Güvenlik).
   - **API:** Anahtarla, token başına ücretli. Microsoft.Extensions.AI `IChatClient` üzerinden resmi Anthropic ve OpenAI SDK'ları.
 - **Ortak geçmiş:** Her model yalnızca kendi mesajlarını "assistant" olarak görür; diğer modelin cevapları etiketlenerek iletilir.
 - **Akış (streaming) ve Durdur:** Cevaplar yazıldıkça görünür; Durdur, CLI süreç ağacını sonlandırır.
+- **Klasör ve internet izni (yalnızca abonelik/CLI):** Erişim kartındaki 📁 ile bir klasör seç, **Okuma** veya **Yazma** ile erişim ver; 🌐 ile internet (web araması, sayfa okuma) açılıp kapatılır. Bu seçimler oturum bazında saklanır.
 - **Maliyet ve token sayacı:** Her cevabın altında giriş/çıkış/önbellek token'ı, süre ve (Claude CLI için) API eşdeğeri maliyet; aylık özet.
 - **Güvenli kayıt:** Sohbet geçmişi atomik yazılır; bozuk dosya silinmez, yedeklenir. API anahtarları Windows DPAPI ile şifreli saklanır.
-- **PowerShell penceresi:** Manuel terminal; her komut onayla çalışır, modeller bilgisayarda işlem yapmaz. PowerShell 7 varsa o kullanılır.
+- **PowerShell penceresi:** Manuel terminal; komutu sen yazarsın, her komut onayla çalışır. Modeller bu pencereyi kullanmaz. PowerShell 7 varsa o kullanılır.
 
 ## Ekran görüntüleri
 
@@ -93,14 +94,23 @@ Elle yayın: Actions → build → Run workflow.
 
 ## Yol haritası
 
-- Görev modu: modellere sınırlı araç izni (çalışma klasörü, dosya okuma, onaylı PowerShell) ve işlem geçmişi/audit log
+- Görev modu: modellere onaylı PowerShell komutu, görev planlama
+- İşlem geçmişi ve audit log
 - Gemini sağlayıcısı
 - Uzun sohbetlerde otomatik özetleme
 
 ## Güvenlik
 
-- Modeller sohbet modunda bilgisayarda işlem yapamaz (Claude: `--tools ""`; Codex: salt okunur sandbox, boş klasör).
-- PowerShell penceresinde komutları kullanıcı yazar; her komut ayrı onaylanır.
+Aşağıdaki maddeler kaynak koddan (`MyG.Orkestra.Providers/Cli/ClaudeCliProvider.cs`, `CodexCliProvider.cs`) çıkarılmıştır; gerçek CLI davranışı donanımda doğrulanmadı.
+
+- **Varsayılan:** Yeni oturumda çalışma klasörü seçili değildir; modeller hiçbir klasöre erişmez.
+- **İnternet varsayılan olarak açıktır.** Ayarlar'daki "Yeni oturumlarda internet açık başlasın" seçeneği varsayılan olarak işaretlidir; oturumda 🌐 ile kapatabilirsin. İnternet yalnızca web araması ve sayfa okumayı kapsar.
+- **Klasör okuma:** Klasör seçip **Okuma** verirsen modeller o klasördeki dosyaları okuyabilir ve arayabilir.
+- **Klasör yazma:** **Yazma** verirsen modeller yalnızca o klasörün içinde dosya oluşturup değiştirebilir. Yazma açarken bir kez onay penceresi çıkar; sonrasında dosyalar **onay sorulmadan değişir**. Model değiştirdiği dosyaları yanıtında listelemesi istenir, ama bu bir güvence değildir; program geri alma sunmaz. Önemli klasörü yedekle veya git deposu içinde kullan.
+- **Claude:** Kabuk (Bash/PowerShell) komutu verilmez. Kullanabildiği araçlar: klasör okuma için `Read`, `Glob`, `Grep`; yazma için ek olarak `Edit`, `Write`; internet için `WebSearch`, `WebFetch`. İzin istemeyi gerektiren her işlem (ör. klasör dışı okuma) onaysız olarak reddedilir.
+- **GPT (Codex):** Codex kendi araçlarıyla sandbox içinde komut çalıştırabilir; onay sorulmaz (`approval_policy="never"`). Sınır sandbox'tır: klasör okuma modunda salt okunur (`read-only`), yazma modunda yalnızca seçilen klasörde (`workspace-write`). Klasör seçilmezse çalışma dizini boş `cli-calisma` klasörüdür. Sandbox'ın Windows'ta okuma kapsamı bu koddan belirlenemez; donanımda doğrulanmadı.
+- **API modu:** Klasör ve internet izni verilmez; modeller yalnızca metin yanıtı üretir.
+- PowerShell penceresinde komutları kullanıcı yazar; her komut ayrı onaylanır. Modeller bu pencereyi kullanmaz.
 - API anahtarları kaynak koduna, GitHub'a veya ortam değişkenine yazılmaz.
 
 ## Lisans
