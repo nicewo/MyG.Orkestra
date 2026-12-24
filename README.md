@@ -117,7 +117,7 @@ Aşağıdaki maddeler kaynak koddan (`MyG.Orkestra.Providers/Cli/ClaudeCliProvid
 
 ## Lisans
 
-MIT. Ayrıntılar için [LICENSE](LICENSE).
+MIT. Ayrıntılar için [LICENSE](LICENSE). © 2026 Muhammed Yusuf Gültekin (MYG TECH). Üçüncü taraf bileşenler: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ---
 
