@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using MyG.Orkestra.Core;
 
 namespace MyG.Orkestra.Providers.Cli;
@@ -8,8 +9,45 @@ namespace MyG.Orkestra.Providers.Cli;
 /// ChatGPT aboneliğini resmi Codex CLI'si (codex exec) üzerinden kullanır. Salt okunur sandbox,
 /// boş çalışma klasörü ve kalıcı oturum kaydı olmadan çalışır.
 /// </summary>
-public sealed class CodexCliProvider(ProviderSettings settings, string workDirectory) : IOrkProvider
+public sealed partial class CodexCliProvider(ProviderSettings settings, string workDirectory) : IOrkProvider
 {
+    /// <summary>Codex'in Windows sandbox türü; Windows dışında null (Codex kendi sandbox'ını seçer).</summary>
+    internal string? WindowsSandbox { get; init; } = OperatingSystem.IsWindows() ? DetectWindowsSandbox() : null;
+
+    /// <summary>Codex'in kendi ayarında ([windows] sandbox) kurulu olan türü okur; yoksa yönetici izni istemeyen "unelevated".</summary>
+    private static string DetectWindowsSandbox()
+    {
+        try
+        {
+            var home = Environment.GetEnvironmentVariable("CODEX_HOME");
+            if (string.IsNullOrWhiteSpace(home))
+                home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+            var config = Path.Combine(home, "config.toml");
+            return ParseWindowsSandbox(File.Exists(config) ? File.ReadAllText(config) : "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ParseWindowsSandbox("");
+        }
+    }
+
+    internal static string ParseWindowsSandbox(string configToml)
+    {
+        var inWindows = false;
+        foreach (var raw in configToml.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith('['))
+                inWindows = line.Split('#')[0].Trim() == "[windows]";
+            else if (inWindows && SandboxLine().Match(line) is { Success: true } m)
+                return m.Groups[1].Value;
+        }
+        return "unelevated";
+    }
+
+    [GeneratedRegex("""^sandbox\s*=\s*["'](elevated|unelevated|mxc)["']""")]
+    private static partial Regex SandboxLine();
+
     public string Id => ProviderIds.OpenAi;
     public string DisplayName => "GPT";
     public string Backend => "Abonelik (CLI)";
@@ -53,6 +91,10 @@ public sealed class CodexCliProvider(ProviderSettings settings, string workDirec
             // yukarıdaki sandbox sınırları içinde çalışır (salt okunur / yalnızca çalışma klasörüne yazma).
             "-c", "approval_policy=\"never\""
         };
+        // --ignore-user-config [windows] sandbox ayarını da yok saydırır; tür verilmezse Codex Windows'ta okuma dahil her
+        // komutu "blocked by policy" ile reddeder. Klasör izni yokken bilerek verilmez: komutlar kapalı kalır.
+        if (ws.HasFolder && WindowsSandbox is { } windowsSandbox)
+            args.AddRange(["-c", $"windows.sandbox=\"{windowsSandbox}\""]);
         if (!string.IsNullOrWhiteSpace(settings.CliModel))
             args.AddRange(["--model", settings.CliModel.Trim()]);
         args.Add("-"); // istem stdin'den okunur (uzun geçmişte komut satırı sınırına takılmaz)

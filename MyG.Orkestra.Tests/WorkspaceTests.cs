@@ -60,6 +60,26 @@ public class WorkspaceArgumentTests
         Assert.Contains("approval_policy=\"never\"", args);
         Assert.DoesNotContain(args, a => a.Contains("danger", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Theory]
+    [InlineData(FolderAccess.Yok, false)]
+    [InlineData(FolderAccess.Okuma, true)]
+    [InlineData(FolderAccess.Yazma, true)]
+    public void Codex_windows_sandbox_yalnizca_klasor_izniyle_verilir(FolderAccess access, bool expected)
+    {
+        var codex = new CodexCliProvider(new ProviderSettings(), "/tmp/ork-bos") { WindowsSandbox = "elevated" };
+        var args = codex.BuildArguments(new Workspace("/proje", access, Internet: true));
+        Assert.Equal(expected, args.Contains("windows.sandbox=\"elevated\""));
+        Assert.Equal("-", args[^1]);
+    }
+
+    [Theory]
+    [InlineData("", "unelevated")]
+    [InlineData("[windows]\r\nsandbox = \"elevated\"\r\n", "elevated")]
+    [InlineData("[diger]\nsandbox = \"elevated\"\n[windows]\nx = 1\n", "unelevated")]
+    [InlineData("[windows]\nsandbox = \"bozuk\"\n", "unelevated")]
+    public void Codex_windows_sandbox_ayardan_okunur(string toml, string expected) =>
+        Assert.Equal(expected, CodexCliProvider.ParseWindowsSandbox(toml));
 }
 
 public class WorkspacePromptTests
