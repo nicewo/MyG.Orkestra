@@ -214,7 +214,7 @@
                     </Border>
                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="MyG Orkestra" FontSize="17" FontWeight="Bold" Foreground="#F2F2F4"/>
-                        <TextBlock Text="GPT + CLAUDE · TEK MASADA" FontSize="9" Foreground="#92939F" Margin="1,2,0,0"/>
+                        <TextBlock x:Name="HeaderModelsText" Text="GPT + CLAUDE · TEK MASADA" FontSize="9" Foreground="#92939F" Margin="1,2,0,0"/>
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,18,0">

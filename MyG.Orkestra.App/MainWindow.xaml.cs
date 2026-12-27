@@ -63,6 +63,9 @@ public partial class MainWindow : Window
         UpdateProviderCards();
         UpdateToolbar();
         UpdateMonthCard();
+        HeaderModelsText.Text = _providers.ContainsKey(ProviderIds.Gemini)
+            ? "GPT + CLAUDE + GEMINI · TEK MASADA"
+            : "GPT + CLAUDE · TEK MASADA";
         InputHintText.Text = $"Enter: gönder  ·  Shift+Enter: yeni satır  ·  {UiTexts.Mentions(_providers.Keys, ", ")}: mesajı belirli modele yönlendir";
         if (_current.Messages.Count == 0)
             RenderChat(); // Boş sohbetteki ipucu açık modellere göre yazılır.

@@ -8,23 +8,28 @@
 
 # MyG Orkestra
 
-**GPT ve Claude aynı masada: Windows için yerel yapay zekâ orkestratörü.**
+**GPT, Claude ve Gemini aynı masada: Windows için yerel yapay zekâ orkestratörü.**
 
 MyG Orkestra, OpenAI GPT ve Anthropic Claude modellerini tek bir sohbette birlikte çalıştıran WPF masaüstü uygulamasıdır.
-Modeller ister aboneliğin üzerinden (resmi `claude` ve `codex` CLI'leri), ister API anahtarıyla kullanılabilir.
+Google Gemini isteğe bağlı üçüncü modeldir; varsayılan olarak kapalıdır ve yalnızca kendi API anahtarınla açılır.
+GPT ve Claude ister aboneliğin üzerinden (resmi `claude` ve `codex` CLI'leri), ister API anahtarıyla kullanılabilir.
 
 ## Özellikler
 
-- **Üç sohbet modu**
+- **Üç sohbet modu** (açık model sayısına göre 1, 2 veya 3 model katılır)
   - **Tekli:** Mesaj seçili modele gider; sohbetin ortasında model değiştirilebilir, geçmiş korunur.
-  - **Karşılaştır:** Aynı mesaj iki modele paralel gider, cevaplar yan yana gösterilir.
-  - **Orkestra:** Önce seçili model yanıtlar, ardından diğeri onun cevabını görüp doğrular, ekler veya düzeltir.
-- **`@` ile yönlendirme:** Mesaja `@claude`, `@gpt` veya `@ikisi` yazarak tek seferlik hedef seçilir.
+  - **Karşılaştır:** Aynı mesaj katılan modellere paralel gider, cevaplar yan yana gösterilir.
+  - **Orkestra:** Önce seçili model yanıtlar; diğer katılanlar sırayla önceki cevapları görüp doğrular, ekler veya düzeltir.
+- **Sohbet başına katılımcı seçimi:** Karşılaştır ve Orkestra modunda **KATILANLAR** düğmeleriyle hangi açık modellerin konuşacağını seçersin.
+  En az bir model seçili kalır; seçim sohbetle birlikte kaydedilir. Eski sohbetler açık olan tüm modellerle açılır.
+- **`@` ile yönlendirme:** Mesaja `@claude`, `@gpt` veya `@gemini` yazarak tek seferlik hedef seçilir.
+  `@ikisi` Claude ve GPT'yi, `@hepsi` açık olan tüm modelleri çağırır. Etiketlenen modeller Ayarlar'da kapalıysa yok sayılır; hiçbiri açık değilse mesaj seçili modele gider.
 - **İki bağlantı türü (model başına seçilir)**
   - **Abonelik (CLI):** Claude Code (`claude -p`) ve Codex CLI (`codex exec`) arka planda çalıştırılır; ek API ücreti çıkmaz.
     Sohbet için hafif çalışır: MCP yok, proje ayarı/CLAUDE.md yüklenmez, oturum diske yazılmaz, kısa sistem talimatı. Araçlar yalnızca izin verilirse açılır (bkz. Güvenlik).
   - **API:** Anahtarla, token başına ücretli. Microsoft.Extensions.AI `IChatClient` üzerinden resmi Anthropic ve OpenAI SDK'ları.
-- **Ortak geçmiş:** Her model yalnızca kendi mesajlarını "assistant" olarak görür; diğer modelin cevapları etiketlenerek iletilir.
+    Gemini yalnızca bu yolla çalışır (OpenAI uyumlu adres üzerinden).
+- **Ortak geçmiş:** Her model yalnızca kendi mesajlarını "assistant" olarak görür; diğer modellerin cevapları etiketlenerek iletilir.
 - **Akış (streaming) ve Durdur:** Cevaplar yazıldıkça görünür; Durdur, CLI süreç ağacını sonlandırır.
 - **Klasör ve internet izni (yalnızca abonelik/CLI):** Erişim kartındaki 📁 ile bir klasör seç, **Okuma** veya **Yazma** ile erişim ver; 🌐 ile internet (web araması, sayfa okuma) açılıp kapatılır. Bu seçimler oturum bazında saklanır.
 - **Maliyet ve token sayacı:** Her cevabın altında giriş/çıkış/önbellek token'ı, süre ve (Claude CLI için) API eşdeğeri maliyet; aylık özet.
@@ -55,6 +60,23 @@ Abonelikle kullanmak için ayrıca bir şey kurman gerekmez:
 
 API ile kullanmak için anahtarı **Ayarlar** penceresinden gir.
 
+### Gemini'yi açma
+
+Gemini varsayılan olarak kapalıdır; GPT ve Claude'un davranışı değişmez. Açmak için üç adım:
+
+1. [aistudio.google.com/apikey](https://aistudio.google.com/apikey) adresinden bir API anahtarı al.
+2. **Ayarlar > Gemini** bölümünde anahtarı **API anahtarı** alanına yapıştır, **Gemini etkin** kutusunu işaretle ve **Kaydet**'e bas.
+3. **Bağlantıyı test et** düğmesine bas. Test gerçek ama kısa bir istek gönderir ve çok az token harcar.
+
+Sınırlar:
+
+- Google AI Pro/Ultra aboneliği Orkestra'da kullanılamaz; Gemini yalnızca kendi API anahtarınla çalışır.
+- Gemini'de dosya ve internet erişimi yoktur; yalnızca metin yanıtı üretir.
+- Google, ücretsiz katmandaki içeriği ürünlerini geliştirmek için kullanabilir. Müşteri veya proje bilgisi gönderme.
+- Bağlantı, Google'ın beta saydığı OpenAI uyumlu adresle kurulur; Google bu uyumluluğu değiştirebilir.
+- Kullanılan model adı Ayarlar'daki **API modeli** alanından değiştirilebilir. Fiyat ve kota bilgisi Google tarafında değiştiği için burada yazılmaz; güncel değerleri Google'ın sayfalarından kontrol et.
+- Gerçek Gemini hesabıyla uçtan uca denenmedi; bağlantı testi ve akış Google'ın yanıtına bağlıdır.
+
 ### Abonelik kullanımı hakkında
 
 - `claude -p`, Anthropic'in resmi CLI'sinin belgelenmiş etkileşimsiz modudur; Orkestra programı değiştirmeden çalıştırır.
@@ -77,7 +99,7 @@ dotnet run --project .\MyG.Orkestra.App
 ```text
 MyG.Orkestra/
 ├── MyG.Orkestra.Core/        Mesaj/oturum modeli, güvenli kayıt, geçmiş çevirici, @ ayrıştırıcı, tur planlayıcı, IOrkProvider
-├── MyG.Orkestra.Providers/   Claude CLI, Codex CLI, API (IChatClient) sağlayıcıları, CLI çalıştırıcı, DPAPI ayarlar
+├── MyG.Orkestra.Providers/   Claude CLI, Codex CLI, API (IChatClient) sağlayıcıları (Claude, GPT, Gemini), CLI çalıştırıcı, DPAPI ayarlar
 ├── MyG.Orkestra.App/         WPF arayüzü (modlar, akış, ayarlar, PowerShell penceresi)
 ├── MyG.Orkestra.Tests/       xUnit v3 testleri (sahte CLI ile uçtan uca dahil)
 └── tools/Screenshots/        Demo veriyle ekran görüntüsü aracı (çözüme dahil değil)
@@ -98,7 +120,6 @@ Elle yayın: Actions → build → Run workflow.
 
 - Görev modu: modellere onaylı PowerShell komutu, görev planlama
 - İşlem geçmişi ve audit log
-- Gemini sağlayıcısı
 - Uzun sohbetlerde otomatik özetleme
 
 ## Güvenlik
@@ -111,7 +132,8 @@ Aşağıdaki maddeler kaynak koddan (`MyG.Orkestra.Providers/Cli/ClaudeCliProvid
 - **Klasör yazma:** **Yazma** verirsen modeller yalnızca o klasörün içinde dosya oluşturup değiştirebilir. Yazma açarken bir kez onay penceresi çıkar; sonrasında dosyalar **onay sorulmadan değişir**. Model değiştirdiği dosyaları yanıtında listelemesi istenir, ama bu bir güvence değildir; program geri alma sunmaz. Önemli klasörü yedekle veya git deposu içinde kullan.
 - **Claude:** Kabuk (Bash/PowerShell) komutu verilmez. Kullanabildiği araçlar: klasör okuma için `Read`, `Glob`, `Grep`; yazma için ek olarak `Edit`, `Write`; internet için `WebSearch`, `WebFetch`. İzin istemeyi gerektiren her işlem (ör. klasör dışı okuma) onaysız olarak reddedilir.
 - **GPT (Codex):** Codex kendi araçlarıyla sandbox içinde komut çalıştırabilir; onay sorulmaz (`approval_policy="never"`). Sınır sandbox'tır: klasör okuma modunda salt okunur (`read-only`), yazma modunda yalnızca seçilen klasörde (`workspace-write`). Klasör seçilmezse çalışma dizini boş `cli-calisma` klasörüdür. Windows'ta sandbox türü Codex ayarındaki `[windows] sandbox` değerinden alınır, yoksa `unelevated` kullanılır; klasör izni yoksa komutlar kapalı kalır. Yazma sınırı Windows'ta denendi; **okuma klasörle sınırlı değildir**, GPT klasör dışındaki dosyaları da okuyabilir.
-- **API modu:** Klasör ve internet izni verilmez; modeller yalnızca metin yanıtı üretir.
+- **API modu (Claude, GPT ve Gemini):** Klasör ve internet izni verilmez; modeller yalnızca metin yanıtı üretir.
+- **Gemini:** Yalnızca API modunda çalışır; klasör, internet ve komut erişimi yoktur. Anahtar DPAPI ile şifreli saklanır.
 - PowerShell penceresinde komutları kullanıcı yazar; her komut ayrı onaylanır. Modeller bu pencereyi kullanmaz.
 - API anahtarları kaynak koduna, GitHub'a veya ortam değişkenine yazılmaz.
 
