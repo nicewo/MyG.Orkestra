@@ -1,5 +1,9 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
 using MyG.Orkestra.Core;
 using MyG.Orkestra.Providers;
+using MyG.Orkestra.Providers.Api;
 using MyG.Orkestra.Providers.Cli;
 
 namespace MyG.Orkestra.Tests;
@@ -212,6 +216,144 @@ public class CliProviderIntegrationTests : IDisposable
         Assert.Equal("\"\"", CliProcess.QuoteForCmd(""));
         Assert.Equal("-p", CliProcess.QuoteForCmd("-p"));
         Assert.Equal("\"C:\\Users\\Ali Veli\\x.txt\"", CliProcess.QuoteForCmd("C:\\Users\\Ali Veli\\x.txt"));
+    }
+}
+
+public class GeminiProviderTests
+{
+    private const string FakeKey = "sahte-gemini-anahtari";
+
+    private const string Sse =
+        """
+        data: {"id":"x","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"Mer"}}]}
+
+        data: {"id":"x","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"haba"},"finish_reason":"stop"}]}
+
+        data: {"id":"x","object":"chat.completion.chunk","created":1,"model":"m","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":2,"total_tokens":13}}
+
+        data: [DONE]
+
+
+        """;
+
+    private sealed class FakeHandler(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        public Uri? Url { get; private set; }
+        public string? Authorization { get; private set; }
+        public string? Body { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Url = request.RequestUri;
+            Authorization = request.Headers.Authorization?.ToString();
+            Body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            var response = new HttpResponseMessage(status)
+            {
+                Content = new StringContent(body, Encoding.UTF8, status == HttpStatusCode.OK ? "text/event-stream" : "application/json")
+            };
+            response.Headers.TryAddWithoutValidation("retry-after-ms", "1"); // SDK 429'u beklemeden yinelesin
+            return response;
+        }
+    }
+
+    private static async Task<List<ProviderEvent>> Run(IOrkProvider provider)
+    {
+        var request = new ProviderRequest("sistem", [new HistoryItem(HistoryRole.User, "selam")]);
+        var events = new List<ProviderEvent>();
+        await foreach (var e in provider.StreamAsync(request, TestContext.Current.CancellationToken))
+            events.Add(e);
+        return events;
+    }
+
+    private static ChatClientProvider Gemini(FakeHandler handler) =>
+        new(ProviderIds.Gemini, "gemini-4-hydrogen", FakeKey, new HttpClient(handler));
+
+    [Fact]
+    public async Task Istek_dogru_gider_ve_akis_okunur()
+    {
+        var handler = new FakeHandler(HttpStatusCode.OK, Sse);
+        var events = await Run(Gemini(handler));
+
+        Assert.Equal("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", handler.Url!.ToString());
+        Assert.Equal("Bearer " + FakeKey, handler.Authorization);
+        using var json = JsonDocument.Parse(handler.Body!);
+        Assert.Equal("gemini-4-hydrogen", json.RootElement.GetProperty("model").GetString());
+        Assert.False(json.RootElement.TryGetProperty("max_tokens", out _));
+        Assert.False(json.RootElement.TryGetProperty("max_completion_tokens", out _));
+
+        Assert.Equal("Merhaba", string.Concat(events.Where(e => e.Kind == ProviderEventKind.Delta).Select(e => e.Text)));
+        var usage = events.Single(e => e.Kind == ProviderEventKind.Usage);
+        Assert.Equal(11, usage.InputTokens);
+        Assert.Equal(2, usage.OutputTokens);
+        Assert.DoesNotContain(events, e => e.Kind == ProviderEventKind.Error);
+    }
+
+    [Fact]
+    public async Task Gpt_icin_cikti_siniri_aynen_gider()
+    {
+        var handler = new FakeHandler(HttpStatusCode.OK, Sse);
+        await Run(new ChatClientProvider(ProviderIds.OpenAi, "gpt-6-astra", FakeKey, new HttpClient(handler)));
+
+        Assert.Contains("8192", handler.Body);
+    }
+
+    [Fact]
+    public async Task Bos_yanit_hata_olayi_verir()
+    {
+        var events = await Run(Gemini(new FakeHandler(HttpStatusCode.OK, "data: [DONE]\n\n")));
+
+        Assert.Equal("Gemini boş yanıt döndürdü.", events.Single(e => e.Kind == ProviderEventKind.Error).Text);
+        Assert.DoesNotContain(events, e => e.Kind == ProviderEventKind.Usage);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "Anahtarı Ayarlar'dan kontrol et")]
+    [InlineData(HttpStatusCode.Unauthorized, "Anahtarı Ayarlar'dan kontrol et")]
+    [InlineData(HttpStatusCode.Forbidden, "Anahtarı Ayarlar'dan kontrol et")]
+    [InlineData(HttpStatusCode.NotFound, "model adı bulunamadı")]
+    [InlineData(HttpStatusCode.TooManyRequests, "kotası doldu")]
+    public async Task Hata_mesajlari_anlasilir_ve_anahtarsiz(HttpStatusCode status, string expected)
+    {
+        var provider = Gemini(new FakeHandler(status, $$$"""{"error":{"message":"hata {{{FakeKey}}}"}}"""));
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => Run(provider));
+        var message = ProviderFactory.FriendlyError(provider, ex);
+
+        Assert.Contains(expected, message);
+        Assert.DoesNotContain(FakeKey, message);
+    }
+
+    [Fact]
+    public void Eski_ayar_dosyasinda_Gemini_kapali_gelir_ve_anahtar_sifreli_kalir()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ork-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, """{"Claude":{"Enabled":true,"Backend":"Cli"}}""");
+            var settings = OrkSettings.Load(path);
+            Assert.False(settings.Gemini.Enabled);
+            Assert.Equal(ProviderBackend.Api, settings.Gemini.Backend);
+            Assert.Equal("gemini-4-hydrogen", settings.Gemini.ApiModel);
+            Assert.DoesNotContain(ProviderIds.Gemini, ProviderFactory.CreateAll(settings).Keys);
+
+            File.WriteAllText(path, """{"Gemini":{"Enabled":true,"Backend":"Cli"}}""");
+            settings = OrkSettings.Load(path);
+            Assert.Equal("gemini-4-hydrogen", settings.Gemini.ApiModel);
+            Assert.Equal("API", ProviderFactory.Create(ProviderIds.Gemini, settings).Backend);
+
+            settings.SetApiKey(ProviderIds.Gemini, FakeKey);
+            settings.Save(path);
+            if (OperatingSystem.IsWindows())
+                Assert.DoesNotContain(FakeKey, File.ReadAllText(path));
+            Assert.Equal(FakeKey, OrkSettings.Load(path).GetApiKey(ProviderIds.Gemini));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Bilinmeyen_kimlik_ve_Gemini_kurulumu_hata_verir()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OrkSettings().For("baska"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ProviderFactory.SetupFor(ProviderIds.Gemini));
     }
 }
 

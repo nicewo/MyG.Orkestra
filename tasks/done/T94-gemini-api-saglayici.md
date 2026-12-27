@@ -26,3 +26,16 @@ max_turns: 35
 
 ## Verify
 `dotnet build MyG.Orkestra.slnx -v q -nologo` ve `dotnet test --solution MyG.Orkestra.slnx --no-build` (olmazsa `dotnet test --project MyG.Orkestra.Tests`)
+
+
+## Result (2026-12-27 19:55, sonnet)
+Local build: dotnet ok
+
+Gemini API sağlayıcısı ve ayarları eklendi. Gemini varsayılan olarak kapalı, yalnız API ile çalışıyor ve arayüzden açılması T95'e kaldı.
+- `MainWindow.xaml.cs` ve `SettingsWindow.cs` değişmedi. Mevcut kodda Gemini için `SetupFor`, otomatik kurulum veya giriş çağrılmıyor.
+- Hata metni kuralı görevde yazıldığı gibi uygulandı: her 400 yanıtı "anahtar reddedildi" diye gösterilir, sebep anahtar olmasa bile.
+- Testler sahte HTTP yanıtlarıyla çalışıyor. **Gerçek Gemini hesabıyla doğrulanmadı**, model adı `gemini-4-hydrogen` da buna dahil.
+STATUS: SUCCESS
+Files changed: MyG.Orkestra.Providers/OrkSettings.cs, MyG.Orkestra.Providers/ProviderFactory.cs, MyG.Orkestra.Providers/Api/ChatClientProvider.cs, MyG.Orkestra.Tests/ProviderTests.cs
+Build/Test: `dotnet build MyG.Orkestra.slnx -v q -nologo` 0 uyarı, 0 hata; `dotnet test --solution MyG.Orkestra.slnx --no-build` 70 başarılı, 0 başarısız, 5 atlandı (bash betikli testler Windows'ta atlanıyor)
+Remaining: gerçek Gemini anahtarıyla deneme yapılmadı; arayüz T95'te

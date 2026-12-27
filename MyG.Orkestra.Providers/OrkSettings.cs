@@ -41,6 +41,9 @@ public sealed class OrkSettings
 
     public ProviderSettings Claude { get; set; } = new() { CliModel = "sonnet", ApiModel = "claude-sonnet-5-5" };
     public ProviderSettings OpenAi { get; set; } = new() { ApiModel = "gpt-6-astra" };
+    /// <summary>Gemini yalnız API anahtarıyla çalışır. Populate: dosyada eksik kalan alanlar bu varsayılanlarda kalır.</summary>
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public ProviderSettings Gemini { get; set; } = new() { Enabled = false, Backend = ProviderBackend.Api, ApiModel = "gemini-4-hydrogen" };
     public ChatMode DefaultMode { get; set; } = ChatMode.Orkestra;
     public string DefaultPrimary { get; set; } = ProviderIds.Claude;
     /// <summary>Yeni oturumlarda internet (web araması / sayfa okuma) açık başlasın mı.</summary>
@@ -50,7 +53,13 @@ public sealed class OrkSettings
     /// <summary>Claude CLI tek istekte bu tutarı aşamaz (--max-budget-usd). 0 = sınır yok.</summary>
     public double ClaudeMaxBudgetUsdPerRequest { get; set; } = 1.0;
 
-    public ProviderSettings For(string providerId) => providerId == ProviderIds.Claude ? Claude : OpenAi;
+    public ProviderSettings For(string providerId) => providerId switch
+    {
+        ProviderIds.Claude => Claude,
+        ProviderIds.OpenAi => OpenAi,
+        ProviderIds.Gemini => Gemini,
+        _ => throw new ArgumentOutOfRangeException(nameof(providerId), providerId, "Bilinmeyen sağlayıcı.")
+    };
 
     public static string DefaultPath => Path.Combine(SessionStore.DefaultDirectory, "settings.json");
 
@@ -60,7 +69,11 @@ public sealed class OrkSettings
         try
         {
             if (File.Exists(path))
-                return JsonSerializer.Deserialize<OrkSettings>(File.ReadAllText(path), JsonOptions) ?? new OrkSettings();
+            {
+                var settings = JsonSerializer.Deserialize<OrkSettings>(File.ReadAllText(path), JsonOptions) ?? new OrkSettings();
+                settings.Gemini.Backend = ProviderBackend.Api; // Gemini'nin CLI modu yok.
+                return settings;
+            }
         }
         catch (JsonException)
         {
@@ -81,7 +94,12 @@ public sealed class OrkSettings
         var stored = SecretProtector.Unprotect(For(providerId).ApiKeyProtected);
         if (!string.IsNullOrWhiteSpace(stored))
             return stored;
-        var envName = providerId == ProviderIds.Claude ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
+        var envName = providerId switch
+        {
+            ProviderIds.Claude => "ANTHROPIC_API_KEY",
+            ProviderIds.Gemini => "GEMINI_API_KEY",
+            _ => "OPENAI_API_KEY"
+        };
         var env = Environment.GetEnvironmentVariable(envName);
         return string.IsNullOrWhiteSpace(env) ? null : env;
     }
