@@ -49,15 +49,19 @@ public sealed record ProviderRequest(string SystemPrompt, IReadOnlyList<HistoryI
 
 /// <summary>
 /// Ortak sohbet geçmişini hedef modele göre çevirir. Her model yalnızca kendi mesajlarını
-/// "assistant" olarak görür; diğer modelin mesajları etiketlenip kullanıcı tarafına konur.
+/// "assistant" olarak görür; diğer modellerin mesajları etiketlenip kullanıcı tarafına konur.
 /// Böylece Claude, GPT'nin cevabını kendisi yazmış sanmaz (ve tersi).
 /// </summary>
 public static class HistoryBuilder
 {
     public const int DefaultMaxMessages = 40;
 
+    /// <summary>Katılımcı listesi verilmezse sohbette açık sayılan modeller.</summary>
+    private static readonly IReadOnlyList<string> DefaultParticipants = [ProviderIds.Claude, ProviderIds.OpenAi];
+
     public static ProviderRequest BuildFor(string targetId, IEnumerable<OrkMessage> log, ChatMode mode,
-        int maxMessages = DefaultMaxMessages, Workspace? workspace = null, bool toolsSupported = true)
+        int maxMessages = DefaultMaxMessages, Workspace? workspace = null, bool toolsSupported = true,
+        IReadOnlyList<string>? participants = null)
     {
         var ws = toolsSupported ? workspace ?? Workspace.None : Workspace.None;
         var items = new List<HistoryItem>();
@@ -79,14 +83,19 @@ public static class HistoryBuilder
         while (items.Count > 0 && items[0].Role == HistoryRole.Assistant)
             items.RemoveAt(0);
 
-        return new ProviderRequest(SystemPrompt(targetId, mode, ws), items) { Workspace = ws };
+        return new ProviderRequest(SystemPrompt(targetId, mode, ws, participants), items) { Workspace = ws };
     }
 
-    public static string SystemPrompt(string targetId, ChatMode mode, Workspace? workspace = null)
+    public static string SystemPrompt(string targetId, ChatMode mode, Workspace? workspace = null,
+        IReadOnlyList<string>? participants = null)
     {
         var ws = workspace ?? Workspace.None;
         var me = ProviderIds.DisplayName(targetId);
-        var other = targetId == ProviderIds.Claude ? "GPT" : "Claude";
+        var others = (participants ?? DefaultParticipants)
+            .Where(id => id != targetId)
+            .Distinct()
+            .Select(ProviderIds.DisplayName)
+            .ToList();
         var sb = new StringBuilder();
         sb.AppendLine($"Sen MyG Orkestra adlı masaüstü uygulamasında konuşan {me} modelisin.");
         sb.AppendLine("Kullanıcı Türkçe konuşan bir elektronik/otomasyon mühendisi (PLC, gömülü sistemler, C#, makine elektriği).");
@@ -108,20 +117,35 @@ public static class HistoryBuilder
                 ? "İnternette arama yapabilir ve sayfa okuyabilirsin; güncel bilgi gerektiğinde kullan ve kaynağını belirt."
                 : "İnternet erişimin yok.");
         }
-        sb.AppendLine($"Sohbette {other} modeli de bulunabilir; onun mesajları [{other} yanıtı] etiketiyle gelir.");
-        if (mode == ChatMode.Orkestra)
+        if (others.Count == 1)
         {
-            sb.AppendLine($"Orkestra modu: Son mesaj {other} yanıtıysa onu değerlendir. Doğru ve yeterliyse bunu tek cümleyle söyle ve");
-            sb.AppendLine("yalnızca eksik kalanı ekle; hatalıysa nedenini açıklayıp düzelt. Aynı içeriği tekrar yazma.");
+            var other = others[0];
+            sb.AppendLine($"Sohbette {other} modeli de bulunabilir; onun mesajları [{other} yanıtı] etiketiyle gelir.");
+            if (mode == ChatMode.Orkestra)
+            {
+                sb.AppendLine($"Orkestra modu: Son mesaj {other} yanıtıysa onu değerlendir. Doğru ve yeterliyse bunu tek cümleyle söyle ve");
+                sb.AppendLine("yalnızca eksik kalanı ekle; hatalıysa nedenini açıklayıp düzelt. Aynı içeriği tekrar yazma.");
+            }
+        }
+        else if (others.Count > 1)
+        {
+            var names = string.Join(" ve ", others);
+            var labels = string.Join(" ve ", others.Select(o => $"[{o} yanıtı]"));
+            sb.AppendLine($"Sohbette {names} modelleri de bulunabilir; onların mesajları {labels} etiketiyle gelir.");
+            if (mode == ChatMode.Orkestra)
+            {
+                sb.AppendLine("Orkestra modu: Son mesajda başka modellerin yanıtları varsa, senden önceki TÜM yanıtları değerlendir. Doğru ve yeterliyse");
+                sb.AppendLine("bunu tek cümleyle söyle ve yalnızca eksik kalanı ekle; hatalıysa nedenini açıklayıp düzelt. İçeriği tekrar yazma.");
+            }
         }
         return sb.ToString().TrimEnd();
     }
 }
 
-/// <summary>Mesajdaki @claude, @gpt, @ikisi gibi etiketleri çözer.</summary>
+/// <summary>Mesajdaki @claude, @gpt, @gemini, @ikisi, @hepsi gibi etiketleri çözer.</summary>
 public static partial class MentionParser
 {
-    [GeneratedRegex(@"(?<![\w@])@(claude|gpt|openai|codex|chatgpt|ikisi|hepsi)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![\w@])@(claude|gpt|openai|codex|chatgpt|gemini|ikisi|hepsi)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MentionRegex();
 
     public static (IReadOnlyList<string> Targets, string CleanText) Parse(string text)
@@ -132,7 +156,9 @@ public static partial class MentionParser
             var ids = match.Groups[1].Value.ToLowerInvariant() switch
             {
                 "claude" => [ProviderIds.Claude],
-                "ikisi" or "hepsi" => ProviderIds.All,
+                "gemini" => [ProviderIds.Gemini],
+                "ikisi" => [ProviderIds.Claude, ProviderIds.OpenAi],
+                "hepsi" => ProviderIds.All,
                 _ => (IReadOnlyList<string>)[ProviderIds.OpenAi]
             };
             foreach (var id in ids)

@@ -62,6 +62,48 @@ public class HistoryBuilderTests
         Assert.Contains("Orkestra modu", HistoryBuilder.SystemPrompt(ProviderIds.Claude, ChatMode.Orkestra));
         Assert.DoesNotContain("Orkestra modu", HistoryBuilder.SystemPrompt(ProviderIds.Claude, ChatMode.Tekli));
     }
+
+    [Fact]
+    public void Iki_katilimcida_talimat_eskisi_gibi()
+    {
+        var prompt = HistoryBuilder.SystemPrompt(ProviderIds.Claude, ChatMode.Orkestra);
+
+        Assert.Contains("Sohbette GPT modeli de bulunabilir; onun mesajları [GPT yanıtı] etiketiyle gelir.", prompt);
+        Assert.Contains("Orkestra modu: Son mesaj GPT yanıtıysa onu değerlendir.", prompt);
+        Assert.DoesNotContain("Gemini", prompt);
+    }
+
+    [Fact]
+    public void Uc_katilimcida_talimat_diger_ikisini_sayar()
+    {
+        var req = HistoryBuilder.BuildFor(ProviderIds.Gemini, [U("Soru")], ChatMode.Orkestra, participants: ProviderIds.All);
+
+        Assert.Contains("konuşan Gemini modelisin", req.SystemPrompt);
+        Assert.Contains("Sohbette Claude ve GPT modelleri de bulunabilir", req.SystemPrompt);
+        Assert.Contains("[Claude yanıtı] ve [GPT yanıtı]", req.SystemPrompt);
+        Assert.Contains("TÜM yanıtları değerlendir", req.SystemPrompt);
+    }
+
+    [Fact]
+    public void Tek_katilimcida_diger_modelden_soz_edilmez()
+    {
+        var prompt = HistoryBuilder.SystemPrompt(ProviderIds.Claude, ChatMode.Orkestra, participants: [ProviderIds.Claude]);
+
+        Assert.DoesNotContain("GPT", prompt);
+        Assert.DoesNotContain("Gemini", prompt);
+        Assert.DoesNotContain("Orkestra modu", prompt);
+    }
+
+    [Fact]
+    public void Gemini_mesaji_etiketli_gider()
+    {
+        var gemini = new OrkMessage { Author = ProviderIds.Gemini, Text = "Gm1" };
+        Assert.True(gemini.IsAssistant);
+
+        var req = HistoryBuilder.BuildFor(ProviderIds.Claude, [U("S1"), gemini], ChatMode.Orkestra, participants: ProviderIds.All);
+
+        Assert.Contains("[Gemini yanıtı]\nGm1", Assert.Single(req.History).Text);
+    }
 }
 
 public class MentionAndPlanTests
@@ -72,6 +114,8 @@ public class MentionAndPlanTests
     [InlineData("@claude bunu incele", new[] { "claude" }, "bunu incele")]
     [InlineData("@GPT ve @Claude ne dersiniz", new[] { "openai", "claude" }, "ve ne dersiniz")]
     [InlineData("@ikisi karşılaştırın", new[] { "claude", "openai" }, "karşılaştırın")]
+    [InlineData("@gemini sen bak", new[] { "gemini" }, "sen bak")]
+    [InlineData("@hepsi yanıtlayın", new[] { "claude", "openai", "gemini" }, "yanıtlayın")]
     [InlineData("mail@claude.com adresine yaz", new string[0], "mail@claude.com adresine yaz")]
     public void Etiketler_cozulur(string text, string[] targets, string clean)
     {
@@ -113,6 +157,25 @@ public class MentionAndPlanTests
 
         var onlyClaude = TurnPlanner.Plan(ChatMode.Orkestra, ProviderIds.OpenAi, [], [ProviderIds.Claude]);
         Assert.Equal([ProviderIds.Claude], onlyClaude.Order);
+    }
+
+    [Theory]
+    [InlineData(ChatMode.Tekli, new[] { "openai" }, false)]
+    [InlineData(ChatMode.Karsilastir, new[] { "openai", "claude", "gemini" }, true)]
+    [InlineData(ChatMode.Orkestra, new[] { "openai", "claude", "gemini" }, false)]
+    public void Uc_modelle_sira(ChatMode mode, string[] order, bool parallel)
+    {
+        var plan = TurnPlanner.Plan(mode, ProviderIds.OpenAi, [], ProviderIds.All);
+        Assert.Equal(order, plan.Order);
+        Assert.Equal(parallel, plan.Parallel);
+    }
+
+    [Fact]
+    public void Gemini_kapaliyken_hepsi_iki_modele_gider()
+    {
+        var (mentions, _) = MentionParser.Parse("@hepsi bakın");
+        var plan = TurnPlanner.Plan(ChatMode.Orkestra, ProviderIds.Claude, mentions, Both);
+        Assert.Equal([ProviderIds.Claude, ProviderIds.OpenAi], plan.Order);
     }
 }
 

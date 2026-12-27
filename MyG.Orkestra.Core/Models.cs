@@ -8,14 +8,16 @@ public static class ProviderIds
     public const string User = "user";
     public const string Claude = "claude";
     public const string OpenAi = "openai";
+    public const string Gemini = "gemini";
     public const string System = "system";
 
-    public static readonly IReadOnlyList<string> All = [Claude, OpenAi];
+    public static readonly IReadOnlyList<string> All = [Claude, OpenAi, Gemini];
 
     public static string DisplayName(string id) => id switch
     {
         Claude => "Claude",
         OpenAi => "GPT",
+        Gemini => "Gemini",
         User => "Sen",
         _ => id
     };
@@ -26,16 +28,16 @@ public enum ChatMode
 {
     /// <summary>Mesaj sadece seçili modele gider.</summary>
     Tekli,
-    /// <summary>Aynı mesaj iki modele paralel gider, cevaplar yan yana gösterilir.</summary>
+    /// <summary>Aynı mesaj açık modellere paralel gider, cevaplar yan yana gösterilir.</summary>
     Karsilastir,
-    /// <summary>Önce seçili model cevaplar, ardından diğeri onun cevabını da görerek ekler/düzeltir.</summary>
+    /// <summary>Önce seçili model cevaplar, ardından diğerleri sırayla önceki cevapları da görerek ekler/düzeltir.</summary>
     Orkestra
 }
 
 /// <summary>Sağlayıcıdan bağımsız sohbet mesajı.</summary>
 public sealed class OrkMessage
 {
-    /// <summary>"user", "claude", "openai" veya "system" (hata/bilgi).</summary>
+    /// <summary>"user", "claude", "openai", "gemini" veya "system" (hata/bilgi).</summary>
     public string Author { get; set; } = "";
     public string? Model { get; set; }
     /// <summary>"Abonelik (CLI)" veya "API".</summary>
@@ -63,7 +65,7 @@ public sealed class OrkMessage
     public bool? LegacyIsUser { get; set; }
 
     [JsonIgnore] public bool IsUser => Author == ProviderIds.User;
-    [JsonIgnore] public bool IsAssistant => Author is ProviderIds.Claude or ProviderIds.OpenAi;
+    [JsonIgnore] public bool IsAssistant => Author is ProviderIds.Claude or ProviderIds.OpenAi or ProviderIds.Gemini;
 
     /// <summary>Eski biçimle kaydedilmiş mesajı yeni alanlara taşır.</summary>
     public void Normalize()

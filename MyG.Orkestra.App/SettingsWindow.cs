@@ -65,7 +65,8 @@ public sealed class SettingsWindow : Window
         root.Children.Add(new TextBlock { Text = "Genel", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 10) });
         foreach (var (label, mode) in new[] { ("Orkestra", ChatMode.Orkestra), ("Karşılaştır", ChatMode.Karsilastir), ("Tekli", ChatMode.Tekli) })
             _defaultMode.Items.Add(new ComboBoxItem { Content = label, Tag = mode, IsSelected = _settings.DefaultMode == mode });
-        foreach (var id in ProviderIds.All)
+        // Gemini arayüze T95 ile eklenir.
+        foreach (var id in ProviderIds.All.Where(id => id != ProviderIds.Gemini))
             _defaultPrimary.Items.Add(new ComboBoxItem { Content = ProviderIds.DisplayName(id), Tag = id, IsSelected = _settings.DefaultPrimary == id });
         _maxHistory.Text = _settings.MaxHistoryMessages.ToString(CultureInfo.InvariantCulture);
         _budget.Text = _settings.ClaudeMaxBudgetUsdPerRequest.ToString("0.##", CultureInfo.InvariantCulture);

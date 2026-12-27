@@ -26,7 +26,8 @@ public static class ProviderFactory
 
     /// <summary>Ayarlarda açık olan sağlayıcılar.</summary>
     public static Dictionary<string, IOrkProvider> CreateAll(OrkSettings settings) =>
-        ProviderIds.All.Where(id => settings.For(id).Enabled)
+        // Gemini ayarı ve sağlayıcısı henüz yok (T94); eklenene kadar oluşturulmaz.
+        ProviderIds.All.Where(id => id != ProviderIds.Gemini && settings.For(id).Enabled)
             .ToDictionary(id => id, id => Create(id, settings));
 
     /// <summary>Hata mesajını kullanıcı için anlaşılır hale getirir.</summary>
