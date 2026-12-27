@@ -24,7 +24,9 @@ public static class UiTexts
     public static string EffectivePrimary(string primary, IReadOnlyCollection<string> enabled) =>
         enabled.Count == 0 || enabled.Contains(primary) ? primary : Ordered(enabled).First();
 
-    public static ModeText Mode(ChatMode mode, string primary, IReadOnlyCollection<string> enabled)
+    /// <param name="enabled">Sohbetin katılımcıları (seçim yapılmadıysa açık modellerin tümü).</param>
+    /// <param name="narrowed">Katılımcılar, kullanıcının sohbet seçimi yüzünden açık modellerden az.</param>
+    public static ModeText Mode(ChatMode mode, string primary, IReadOnlyCollection<string> enabled, bool narrowed = false)
     {
         var title = mode switch { ChatMode.Tekli => "Tekli", ChatMode.Karsilastir => "Karşılaştır", _ => "Orkestra" };
         if (enabled.Count == 0)
@@ -40,7 +42,9 @@ public static class UiTexts
         }
 
         if (enabled.Count == 1)
-            return new(title, $"Yalnızca {name} açık. Ayarlar'dan bir model daha etkinleştirebilirsin.",
+            return new(title, narrowed
+                    ? $"Bu sohbete yalnızca {name} katılıyor. KATILANLAR düğmelerinden model ekleyebilirsin."
+                    : $"Yalnızca {name} açık. Ayarlar'dan bir model daha etkinleştirebilirsin.",
                 $"{title} modu · {name} yanıtlıyor");
 
         if (mode == ChatMode.Karsilastir)

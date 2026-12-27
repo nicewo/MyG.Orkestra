@@ -179,6 +179,95 @@ public class MentionAndPlanTests
     }
 }
 
+public class ChatParticipantsTests : IDisposable
+{
+    private static readonly string[] Two = [ProviderIds.Claude, ProviderIds.OpenAi];
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "ork-test-" + Guid.NewGuid().ToString("N"));
+
+    public ChatParticipantsTests() => Directory.CreateDirectory(_dir);
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    [Fact]
+    public void Secim_yoksa_acik_modellerin_tumu()
+    {
+        Assert.Equal(ProviderIds.All, ChatParticipants.Effective(null, ProviderIds.All));
+        Assert.Equal(Two, ChatParticipants.Effective(null, Two));
+    }
+
+    [Fact]
+    public void Tek_modelli_secim_yalniz_onu_konusturur()
+    {
+        var plan = TurnPlanner.Plan(ChatMode.Karsilastir, ProviderIds.Claude, [], ProviderIds.All, [ProviderIds.Gemini]);
+        Assert.Equal([ProviderIds.Gemini], plan.Order);
+        Assert.False(plan.Parallel);
+    }
+
+    [Fact]
+    public void Kapatilan_model_secimde_olsa_da_konusmaz()
+    {
+        string[] selected = [ProviderIds.Claude, ProviderIds.Gemini];
+        Assert.Equal([ProviderIds.Claude], TurnPlanner.Plan(ChatMode.Orkestra, ProviderIds.Gemini, [], Two, selected).Order);
+        // Seçilenlerin hiçbiri açık değilse açık olanlar konuşur.
+        Assert.Equal(Two, ChatParticipants.Effective([ProviderIds.Gemini], Two));
+    }
+
+    [Fact]
+    public void Etiket_secimden_once_gelir_ama_kapali_modeli_acmaz()
+    {
+        string[] selected = [ProviderIds.Claude];
+        Assert.Equal([ProviderIds.Gemini],
+            TurnPlanner.Plan(ChatMode.Orkestra, ProviderIds.Claude, [ProviderIds.Gemini], ProviderIds.All, selected).Order);
+        Assert.Equal([ProviderIds.Claude],
+            TurnPlanner.Plan(ChatMode.Orkestra, ProviderIds.Claude, [ProviderIds.Gemini], Two, selected).Order);
+        Assert.Equal([ProviderIds.Claude, ProviderIds.Gemini],
+            ChatParticipants.ForTurn(ChatMode.Orkestra, selected, ProviderIds.All, [ProviderIds.Gemini]));
+    }
+
+    [Fact]
+    public void Ilk_konusan_cikarilirsa_kalan_ilk_model_baslar()
+    {
+        var plan = TurnPlanner.Plan(ChatMode.Orkestra, ProviderIds.Claude, [], ProviderIds.All, [ProviderIds.OpenAi, ProviderIds.Gemini]);
+        Assert.Equal([ProviderIds.OpenAi, ProviderIds.Gemini], plan.Order);
+    }
+
+    [Fact]
+    public void Tekli_modda_secim_uygulanmaz()
+    {
+        var plan = TurnPlanner.Plan(ChatMode.Tekli, ProviderIds.OpenAi, [], Two, [ProviderIds.Claude]);
+        Assert.Equal([ProviderIds.OpenAi], plan.Order);
+    }
+
+    [Fact]
+    public void Son_model_cikarilamaz_ve_tumu_secilince_null_olur()
+    {
+        var one = ChatParticipants.Toggle(null, Two, ProviderIds.OpenAi, include: false);
+        Assert.Equal([ProviderIds.Claude], one);
+        Assert.Same(one, ChatParticipants.Toggle(one, Two, ProviderIds.Claude, include: false));
+        Assert.Null(ChatParticipants.Toggle(one, Two, ProviderIds.OpenAi, include: true));
+    }
+
+    [Fact]
+    public void Secim_kaydedilip_acilir_ve_eski_sohbet_null_kalir()
+    {
+        var store = new SessionStore(Path.Combine(_dir, "chats.json"));
+        store.Save([new OrkSession { Participants = [ProviderIds.Gemini] }, new OrkSession()]);
+
+        var (sessions, warning) = store.Load();
+
+        Assert.Null(warning);
+        Assert.Equal([ProviderIds.Gemini], sessions[0].Participants);
+        Assert.Null(sessions[1].Participants);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(store.FilePath), "\"Participants\""));
+    }
+
+    [Fact]
+    public void Secimle_tek_kalan_modelin_mod_metni_ayarlari_suclamaz()
+    {
+        var text = UiTexts.Mode(ChatMode.Orkestra, ProviderIds.Claude, [ProviderIds.Claude], narrowed: true);
+        Assert.Contains("KATILANLAR", text.Detail);
+    }
+}
+
 public class SessionStoreTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "ork-test-" + Guid.NewGuid().ToString("N"));

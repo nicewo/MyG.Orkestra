@@ -387,6 +387,12 @@
                             <RadioButton x:Name="PrimaryGemini" Content="Gemini" GroupName="Primary" Style="{StaticResource ChipRadio}" Checked="Primary_Checked" Margin="0" Visibility="Collapsed"/>
                         </StackPanel>
                     </Grid>
+                    <StackPanel x:Name="ParticipantsRow" Orientation="Horizontal" Margin="0,0,0,9" Visibility="Collapsed">
+                        <TextBlock Text="KATILANLAR" Foreground="#777984" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,10,0"/>
+                        <CheckBox x:Name="ParticipantClaude" Content="Claude" Style="{StaticResource ChipCheck}" Margin="0,0,6,0" Click="Participant_Click"/>
+                        <CheckBox x:Name="ParticipantGpt" Content="GPT" Style="{StaticResource ChipCheck}" Margin="0,0,6,0" Click="Participant_Click"/>
+                        <CheckBox x:Name="ParticipantGemini" Content="Gemini" Style="{StaticResource ChipCheck}" Click="Participant_Click"/>
+                    </StackPanel>
                     <Grid Margin="0,0,0,9">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>

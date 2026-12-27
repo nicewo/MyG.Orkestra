@@ -123,6 +123,9 @@ public sealed class OrkSession
     public string? WorkFolder { get; set; }
     public FolderAccess FolderAccess { get; set; } = FolderAccess.Yok;
     public bool Internet { get; set; }
+    /// <summary>Karşılaştır/Orkestra modunda katılan modeller; null = Ayarlar'da açık olanların tümü.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Participants { get; set; }
 
     public Workspace GetWorkspace() => new(WorkFolder, FolderAccess, Internet);
 }

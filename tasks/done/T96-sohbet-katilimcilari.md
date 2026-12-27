@@ -23,3 +23,13 @@ max_turns: 35
 
 ## Verify
 `dotnet build MyG.Orkestra.slnx -v q -nologo` ve `dotnet test --solution MyG.Orkestra.slnx --no-build` (olmazsa `dotnet test --project MyG.Orkestra.Tests`)
+
+
+## Result (2026-12-27 20:00, sonnet)
+Local build: dotnet ok
+
+KATILANLAR seçimi eklendi. Build ve testler geçti; arayüz ekranda açılıp gözle denenmedi.
+STATUS: SUCCESS
+Files changed: MyG.Orkestra.App/MainWindow.xaml, MyG.Orkestra.App/MainWindow.xaml.cs, MyG.Orkestra.Core/Conversation.cs, MyG.Orkestra.Core/Models.cs, MyG.Orkestra.Core/UiTexts.cs, MyG.Orkestra.Tests/CoreTests.cs
+Build/Test: `dotnet build MyG.Orkestra.slnx -v q -nologo` 0 uyarı, 0 hata; `dotnet test --solution MyG.Orkestra.slnx --no-build` 93 testten 88 başarılı, 0 başarısız, 5 atlandı (bash ile yazılmış sahte betik testleri)
+Remaining: Arayüz görsel olarak denenmedi (KATILANLAR ayrı bir satırda); gerçek Gemini hesabıyla doğrulanmadı

@@ -171,18 +171,63 @@ public static partial class MentionParser
     }
 }
 
+/// <summary>
+/// Sohbet başına katılımcı seçimi. "selected" sohbette saklanan seçimdir (null = açık olan tüm modeller),
+/// "enabled" Ayarlar'da açık olan modellerdir. Arayüzden ayrıdır, test edilebilir.
+/// </summary>
+public static class ChatParticipants
+{
+    /// <summary>Seçili ve açık modeller. Seçilenlerin hiçbiri açık değilse açık olanların tümü.</summary>
+    public static IReadOnlyList<string> Effective(IReadOnlyCollection<string>? selected, IReadOnlyCollection<string> enabled)
+    {
+        var all = ProviderIds.All.Where(enabled.Contains).ToList();
+        if (selected is null) return all;
+        var chosen = all.Where(selected.Contains).ToList();
+        return chosen.Count > 0 ? chosen : all;
+    }
+
+    /// <summary>Moda göre geçerli katılımcılar; Tekli modda seçim uygulanmaz.</summary>
+    public static IReadOnlyList<string> Active(ChatMode mode, IReadOnlyCollection<string>? selected, IReadOnlyCollection<string> enabled) =>
+        Effective(mode == ChatMode.Tekli ? null : selected, enabled);
+
+    /// <summary>Sistem talimatına giden liste: sohbetin katılımcıları ve bu mesajda etiketle çağrılanlar.</summary>
+    public static IReadOnlyList<string> ForTurn(ChatMode mode, IReadOnlyCollection<string>? selected,
+        IReadOnlyCollection<string> enabled, IReadOnlyCollection<string> order)
+    {
+        var active = Active(mode, selected, enabled);
+        return ProviderIds.All.Where(id => active.Contains(id) || order.Contains(id)).ToList();
+    }
+
+    /// <summary>
+    /// Bir modeli ekler veya çıkarır ve saklanacak yeni seçimi döner. Son model çıkarılamaz (seçim değişmez);
+    /// açık modellerin tümü seçiliyse null döner.
+    /// </summary>
+    public static List<string>? Toggle(List<string>? selected, IReadOnlyCollection<string> enabled, string id, bool include)
+    {
+        if (!enabled.Contains(id)) return selected;
+        var current = Effective(selected, enabled);
+        var next = ProviderIds.All.Where(x => x == id ? include : current.Contains(x)).ToList();
+        if (next.Count == 0) return selected;
+        return enabled.All(next.Contains) ? null : next;
+    }
+}
+
 /// <summary>Bir kullanıcı mesajı için hangi modellerin, hangi sırayla, paralel mi cevap vereceğini belirler.</summary>
 public sealed record TurnPlan(IReadOnlyList<string> Order, bool Parallel);
 
 public static class TurnPlanner
 {
-    public static TurnPlan Plan(ChatMode mode, string primary, IReadOnlyList<string> mentions, IReadOnlyCollection<string> available)
+    /// <param name="available">Ayarlar'da açık modeller. Açık etiketler bunlara göre süzülür.</param>
+    /// <param name="selected">Sohbetin katılımcı seçimi (null = tümü).</param>
+    public static TurnPlan Plan(ChatMode mode, string primary, IReadOnlyList<string> mentions, IReadOnlyCollection<string> available,
+        IReadOnlyCollection<string>? selected = null)
     {
         if (available.Count == 0)
             return new TurnPlan([], false);
 
-        if (!available.Contains(primary))
-            primary = available.First();
+        var participants = ChatParticipants.Active(mode, selected, available);
+        if (!participants.Contains(primary))
+            primary = participants[0];
 
         List<string> order;
         if (mentions.Count > 0)
@@ -196,7 +241,7 @@ public static class TurnPlanner
         {
             order = mode == ChatMode.Tekli
                 ? [primary]
-                : [primary, .. ProviderIds.All.Where(id => id != primary && available.Contains(id))];
+                : [primary, .. participants.Where(id => id != primary)];
         }
 
         var parallel = order.Count > 1 && mode == ChatMode.Karsilastir;

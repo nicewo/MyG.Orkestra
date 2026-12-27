@@ -324,7 +324,9 @@ public partial class MainWindow : Window
 
         var session = _current;
         var (mentions, cleanText) = MentionParser.Parse(text);
-        var plan = TurnPlanner.Plan(session.Mode, session.Primary, mentions, _providers.Keys.ToList());
+        var enabled = _providers.Keys.ToList();
+        var plan = TurnPlanner.Plan(session.Mode, session.Primary, mentions, enabled, session.Participants);
+        var participants = ChatParticipants.ForTurn(session.Mode, session.Participants, enabled, plan.Order);
 
         if (session.Messages.Count == 0)
             session.Title = CreateTitle(cleanText);
@@ -352,7 +354,7 @@ public partial class MainWindow : Window
             {
                 // İstekler, cevap balonları eklenmeden önce hazırlanır (boş balon geçmişe girmesin).
                 var jobs = plan.Order.Select(id => (Provider: _providers[id],
-                    Request: BuildRequest(id, session),
+                    Request: BuildRequest(id, session, participants),
                     Message: NewReply(id, turnId, parallel: true))).ToList();
                 session.Messages.AddRange(jobs.Select(j => j.Message));
                 RenderChat();
@@ -363,7 +365,7 @@ public partial class MainWindow : Window
                 foreach (var id in plan.Order)
                 {
                     if (_cts!.IsCancellationRequested) break;
-                    var request = BuildRequest(id, session);
+                    var request = BuildRequest(id, session, participants);
                     var reply = NewReply(id, turnId, parallel: false);
                     session.Messages.Add(reply);
                     RenderChat();
@@ -383,12 +385,12 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Klasör/internet yetkileri yalnızca CLI sağlayıcılarına verilir; API sağlayıcıları düz metinle çalışır.</summary>
-    private ProviderRequest BuildRequest(string providerId, OrkSession session)
+    private ProviderRequest BuildRequest(string providerId, OrkSession session, IReadOnlyList<string> participants)
     {
         var provider = _providers[providerId];
         var ws = session.GetWorkspace();
         return HistoryBuilder.BuildFor(providerId, session.Messages, session.Mode, _settings.MaxHistoryMessages,
-            ws, toolsSupported: provider.Backend != "API", participants: _providers.Keys.ToList());
+            ws, toolsSupported: provider.Backend != "API", participants: participants);
     }
 
     private OrkMessage NewReply(string providerId, string turnId, bool parallel)
@@ -484,9 +486,11 @@ public partial class MainWindow : Window
         }
         SendMessageButton.Content = sending ? "Durdur  ■" : "Gönder  ➤";
         ModeTekli.IsEnabled = ModeKarsilastir.IsEnabled = ModeOrkestra.IsEnabled = !sending;
-        PrimaryClaude.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.Claude);
-        PrimaryGpt.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.OpenAi);
-        PrimaryGemini.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.Gemini);
+        var active = ActiveParticipants();
+        PrimaryClaude.IsEnabled = !sending && active.Contains(ProviderIds.Claude);
+        PrimaryGpt.IsEnabled = !sending && active.Contains(ProviderIds.OpenAi);
+        PrimaryGemini.IsEnabled = !sending && active.Contains(ProviderIds.Gemini);
+        ParticipantsRow.IsEnabled = !sending;
         FolderButton.IsEnabled = AccessNone.IsEnabled = AccessRead.IsEnabled = AccessWrite.IsEnabled = InternetCheck.IsEnabled = !sending;
         if (!sending && StatusBarText.Text.EndsWith("yanıtlıyor…", StringComparison.Ordinal))
             StatusBarText.Text = "Hazır";
@@ -541,6 +545,24 @@ public partial class MainWindow : Window
             : sender == PrimaryGemini ? ProviderIds.Gemini : ProviderIds.Claude;
         SaveSessions();
         UpdateToolbar();
+    }
+
+    private IReadOnlyList<string> ActiveParticipants() =>
+        ChatParticipants.Active(_current.Mode, _current.Participants, _providers.Keys);
+
+    private void Participant_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isSending) return;
+        var box = (CheckBox)sender;
+        var id = box == ParticipantGpt ? ProviderIds.OpenAi
+            : box == ParticipantGemini ? ProviderIds.Gemini : ProviderIds.Claude;
+        _current.Participants = ChatParticipants.Toggle(_current.Participants, _providers.Keys, id, box.IsChecked == true);
+        // İlk konuşan çıkarıldıysa kalan ilk modele geçer.
+        var active = ActiveParticipants();
+        if (_current.Primary == id && !active.Contains(id) && active.Count > 0)
+            _current.Primary = active[0];
+        SaveSessions();
+        UpdateToolbar(); // Son model çıkarılamaz; düğme durumu seçime göre yeniden yazılır.
     }
 
     // ------------------------------------------------------------------ Çalışma alanı (klasör / internet)
@@ -651,8 +673,10 @@ public partial class MainWindow : Window
     private void UpdateToolbar()
     {
         _syncingToolbar = true;
-        // Oturumun modeli Ayarlar'da kapalıysa açık olan ilk model seçili görünür.
-        var primary = UiTexts.EffectivePrimary(_current.Primary, _providers.Keys);
+        // Oturumun modeli kapalıysa veya sohbete katılmıyorsa katılan ilk model seçili görünür.
+        var active = ActiveParticipants();
+        var primary = UiTexts.EffectivePrimary(_current.Primary, active);
+        var chosen = ChatParticipants.Effective(_current.Participants, _providers.Keys);
         try
         {
             ModeTekli.IsChecked = _current.Mode == ChatMode.Tekli;
@@ -661,9 +685,16 @@ public partial class MainWindow : Window
             PrimaryClaude.IsChecked = primary == ProviderIds.Claude;
             PrimaryGpt.IsChecked = primary == ProviderIds.OpenAi;
             PrimaryGemini.IsChecked = primary == ProviderIds.Gemini;
-            PrimaryClaude.IsEnabled = _providers.ContainsKey(ProviderIds.Claude);
-            PrimaryGpt.IsEnabled = _providers.ContainsKey(ProviderIds.OpenAi);
-            PrimaryGemini.IsEnabled = _providers.ContainsKey(ProviderIds.Gemini);
+            PrimaryClaude.IsEnabled = active.Contains(ProviderIds.Claude);
+            PrimaryGpt.IsEnabled = active.Contains(ProviderIds.OpenAi);
+            PrimaryGemini.IsEnabled = active.Contains(ProviderIds.Gemini);
+            foreach (var (box, id) in new[] { (ParticipantClaude, ProviderIds.Claude), (ParticipantGpt, ProviderIds.OpenAi), (ParticipantGemini, ProviderIds.Gemini) })
+            {
+                box.IsChecked = chosen.Contains(id);
+                box.Visibility = _providers.ContainsKey(id) ? Visibility.Visible : Visibility.Collapsed;
+            }
+            ParticipantsRow.Visibility = _current.Mode != ChatMode.Tekli && _providers.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
+            ParticipantsRow.IsEnabled = !_isSending;
             AccessNone.IsChecked = _current.FolderAccess == FolderAccess.Yok;
             AccessRead.IsChecked = _current.FolderAccess == FolderAccess.Okuma;
             AccessWrite.IsChecked = _current.FolderAccess == FolderAccess.Yazma;
@@ -684,9 +715,10 @@ public partial class MainWindow : Window
         PrimaryLabel.Text = _current.Mode == ChatMode.Tekli ? "MODEL" : "İLK KONUŞAN";
 
         (ModeCardTitle.Text, ModeCardDetail.Text, SessionSubtitleText.Text) =
-            UiTexts.Mode(_current.Mode, _current.Primary, _providers.Keys);
-        ModeKarsilastir.ToolTip = UiTexts.CompareToolTip(_providers.Keys);
-        ModeOrkestra.ToolTip = UiTexts.OrchestraToolTip(_providers.Keys);
+            UiTexts.Mode(_current.Mode, _current.Primary, active, narrowed: active.Count < _providers.Count);
+        // Mod düğmelerinin ipuçları, o moda geçilince katılacak modellere göre yazılır.
+        ModeKarsilastir.ToolTip = UiTexts.CompareToolTip(chosen);
+        ModeOrkestra.ToolTip = UiTexts.OrchestraToolTip(chosen);
         TopModeText.Text = ModeCardTitle.Text.ToUpper(new CultureInfo("tr-TR"));
     }
 
