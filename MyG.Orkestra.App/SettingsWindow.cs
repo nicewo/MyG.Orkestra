@@ -20,6 +20,7 @@ public sealed class SettingsWindow : Window
     private readonly OrkSettings _settings;
     private readonly ProviderSection _claude;
     private readonly ProviderSection _gpt;
+    private readonly ProviderSection _gemini;
     private readonly ComboBox _defaultMode = new();
     private readonly ComboBox _defaultPrimary = new();
     private readonly TextBox _maxHistory = new();
@@ -61,13 +62,27 @@ public sealed class SettingsWindow : Window
             "Kurulum (PowerShell): npm install -g @openai/codex   ardından bir kez: codex login");
         root.Children.Add(_claude.Root);
         root.Children.Add(_gpt.Root);
+        _gemini = new ProviderSection(ProviderIds.Gemini, _settings, apiOnlyHint:
+            "Anahtarını aistudio.google.com/apikey adresinden alırsın. Ücretsiz katman bazı modellerde var; " +
+            "Google ücretsiz katmandaki içeriği ürünlerini geliştirmek için kullanabilir, müşteri ve proje bilgisi gönderme. " +
+            "Google AI Pro/Ultra aboneliği burada kullanılamaz.");
+        root.Children.Add(_gemini.Root);
 
         root.Children.Add(new TextBlock { Text = "Genel", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 10) });
         foreach (var (label, mode) in new[] { ("Orkestra", ChatMode.Orkestra), ("Karşılaştır", ChatMode.Karsilastir), ("Tekli", ChatMode.Tekli) })
             _defaultMode.Items.Add(new ComboBoxItem { Content = label, Tag = mode, IsSelected = _settings.DefaultMode == mode });
-        // Gemini arayüze T95 ile eklenir.
-        foreach (var id in ProviderIds.All.Where(id => id != ProviderIds.Gemini))
+        foreach (var id in ProviderIds.All)
             _defaultPrimary.Items.Add(new ComboBoxItem { Content = ProviderIds.DisplayName(id), Tag = id, IsSelected = _settings.DefaultPrimary == id });
+
+        // Gemini seçeneği yalnız Gemini etkinken görünür.
+        var geminiItem = _defaultPrimary.Items.OfType<ComboBoxItem>().Single(i => (string)i.Tag == ProviderIds.Gemini);
+        void SyncGeminiItem()
+        {
+            geminiItem.Visibility = _gemini.IsOn ? Visibility.Visible : Visibility.Collapsed;
+            if (!_gemini.IsOn && geminiItem.IsSelected) _defaultPrimary.SelectedIndex = 0;
+        }
+        _gemini.Toggled += SyncGeminiItem;
+        SyncGeminiItem();
         _maxHistory.Text = _settings.MaxHistoryMessages.ToString(CultureInfo.InvariantCulture);
         _budget.Text = _settings.ClaudeMaxBudgetUsdPerRequest.ToString("0.##", CultureInfo.InvariantCulture);
 
@@ -139,6 +154,7 @@ public sealed class SettingsWindow : Window
 
         _claude.ApplyTo(_settings);
         _gpt.ApplyTo(_settings);
+        _gemini.ApplyTo(_settings);
         _settings.DefaultMode = (ChatMode)((ComboBoxItem)_defaultMode.SelectedItem).Tag;
         _settings.DefaultPrimary = (string)((ComboBoxItem)_defaultPrimary.SelectedItem).Tag;
         _settings.MaxHistoryMessages = maxHistory;
@@ -271,6 +287,7 @@ public sealed class SettingsWindow : Window
     private sealed class ProviderSection
     {
         private readonly string _id;
+        private readonly bool _apiOnly;
         private readonly CheckBox _enabled = new();
         private readonly RadioButton _cli = new();
         private readonly RadioButton _api = new();
@@ -284,10 +301,15 @@ public sealed class SettingsWindow : Window
         private CancellationTokenSource? _testCts;
 
         public Border Root { get; }
+        public bool IsOn => _enabled.IsChecked == true;
+        public event Action? Toggled;
 
-        public ProviderSection(string id, OrkSettings settings, string cliModelHint, string installHint)
+        /// <param name="apiOnlyHint">Doluysa sağlayıcının CLI modu yoktur: bağlantı türü ve CLI satırları gösterilmez.</param>
+        public ProviderSection(string id, OrkSettings settings, string cliModelHint = "", string installHint = "",
+            string? apiOnlyHint = null)
         {
             _id = id;
+            _apiOnly = apiOnlyHint is not null;
             var s = settings.For(id);
             var name = ProviderIds.DisplayName(id);
             var group = "backend-" + id;
@@ -295,6 +317,8 @@ public sealed class SettingsWindow : Window
             _enabled.Content = $"{name} etkin";
             _enabled.IsChecked = s.Enabled;
             _enabled.Foreground = Palette.Text;
+            _enabled.Checked += (_, _) => Toggled?.Invoke();
+            _enabled.Unchecked += (_, _) => Toggled?.Invoke();
             _cli.Content = "Abonelik (CLI)";
             _api.Content = "API anahtarı";
             _cli.GroupName = _api.GroupName = group;
@@ -326,13 +350,18 @@ public sealed class SettingsWindow : Window
             Grid.SetColumn(_enabled, 1);
             head.Children.Add(_enabled);
             panel.Children.Add(head);
-            panel.Children.Add(Row("Bağlantı", backendRow));
-            panel.Children.Add(Row("CLI modeli", _cliModel));
-            panel.Children.Add(Hint(cliModelHint, new Thickness(220, -4, 0, 10)));
-            panel.Children.Add(Row("CLI yolu (boşsa otomatik bulunur)", _cliPath));
-            panel.Children.Add(Hint(installHint, new Thickness(220, -4, 0, 10)));
+            if (!_apiOnly)
+            {
+                panel.Children.Add(Row("Bağlantı", backendRow));
+                panel.Children.Add(Row("CLI modeli", _cliModel));
+                panel.Children.Add(Hint(cliModelHint, new Thickness(220, -4, 0, 10)));
+                panel.Children.Add(Row("CLI yolu (boşsa otomatik bulunur)", _cliPath));
+                panel.Children.Add(Hint(installHint, new Thickness(220, -4, 0, 10)));
+            }
             panel.Children.Add(Row("API modeli", _apiModel));
             panel.Children.Add(Row("API anahtarı", _apiKey));
+            if (apiOnlyHint is not null)
+                panel.Children.Add(Hint(apiOnlyHint, new Thickness(220, -4, 0, 10)));
             panel.Children.Add(Hint((hasKey ? "Kayıtlı anahtar var. " : "") + "Anahtar bu bilgisayarda Windows DPAPI ile şifreli saklanır, GitHub'a veya ortam değişkenine yazılmaz.",
                 new Thickness(220, -4, 0, 6)));
             var clearRow = new Border { Margin = new Thickness(220, 0, 0, 10), Child = _clearKey };
@@ -362,7 +391,7 @@ public sealed class SettingsWindow : Window
         {
             var s = settings.For(_id);
             s.Enabled = _enabled.IsChecked == true;
-            s.Backend = _api.IsChecked == true ? ProviderBackend.Api : ProviderBackend.Cli;
+            s.Backend = _apiOnly || _api.IsChecked == true ? ProviderBackend.Api : ProviderBackend.Cli;
             s.CliModel = _cliModel.Text.Trim();
             s.CliPath = _cliPath.Text.Trim().Trim('"');
             s.ApiModel = _apiModel.Text.Trim();

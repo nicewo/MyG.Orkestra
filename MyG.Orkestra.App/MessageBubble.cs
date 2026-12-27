@@ -31,6 +31,7 @@ internal static class Palette
         { IsUser: true } => (Brush("#302719"), Brush("#6C512B"), Gold),
         { Author: ProviderIds.Claude } => (Brush("#1F1A18"), Brush("#4E3529"), Brush("#E39169")),
         { Author: ProviderIds.OpenAi } => (Brush("#161E1C"), Brush("#2B4C42"), Brush("#62C4A6")),
+        { Author: ProviderIds.Gemini } => (Brush("#151B27"), Brush("#2C4268"), Brush("#7FAAF5")),
         _ => (Brush("#18191E"), Brush("#303139"), Brush("#C5C5CE"))
     };
 }
@@ -118,10 +119,5 @@ internal sealed class MessageBubble : Border
         return string.Join("  ·  ", parts);
     }
 
-    public static string FormatTokens(long n) => n switch
-    {
-        >= 1_000_000 => (n / 1_000_000d).ToString("0.0", CultureInfo.InvariantCulture) + "M",
-        >= 1_000 => (n / 1_000d).ToString("0.0", CultureInfo.InvariantCulture) + "k",
-        _ => n.ToString(CultureInfo.InvariantCulture)
-    };
+    private static string FormatTokens(long n) => UiTexts.FormatTokens(n);
 }

@@ -62,6 +62,10 @@ public partial class MainWindow : Window
         _status.Clear();
         UpdateProviderCards();
         UpdateToolbar();
+        UpdateMonthCard();
+        InputHintText.Text = $"Enter: gönder  ·  Shift+Enter: yeni satır  ·  {UiTexts.Mentions(_providers.Keys, ", ")}: mesajı belirli modele yönlendir";
+        if (_current.Messages.Count == 0)
+            RenderChat(); // Boş sohbetteki ipucu açık modellere göre yazılır.
 
         var checks = _providers.Values.Select(async p => (p.Id, Status: await p.CheckAsync()));
         foreach (var (id, status) in await Task.WhenAll(checks))
@@ -235,6 +239,8 @@ public partial class MainWindow : Window
     {
         UpdateCard(ProviderIds.Claude, ClaudeDot, ClaudeBackendText, ClaudeDetailText, ClaudeActionButton);
         UpdateCard(ProviderIds.OpenAi, GptDot, GptBackendText, GptDetailText, GptActionButton);
+        GeminiCard.Visibility = _providers.ContainsKey(ProviderIds.Gemini) ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCard(ProviderIds.Gemini, GeminiDot, GeminiBackendText, GeminiDetailText, action: null);
 
         var ready = _status.Count(s => s.Value.Ready);
         TopStatusText.Text = _providers.Count == 0
@@ -245,9 +251,9 @@ public partial class MainWindow : Window
         TopStatusText.Foreground = ok ? Palette.Green : Palette.AmberText;
     }
 
-    private void UpdateCard(string id, System.Windows.Shapes.Ellipse dot, TextBlock backend, TextBlock detail, Button action)
+    private void UpdateCard(string id, System.Windows.Shapes.Ellipse dot, TextBlock backend, TextBlock detail, Button? action)
     {
-        action.Visibility = Visibility.Collapsed;
+        if (action is not null) action.Visibility = Visibility.Collapsed;
         if (_setupProgress.TryGetValue(id, out var progressText))
         {
             dot.Fill = Palette.Amber;
@@ -274,7 +280,7 @@ public partial class MainWindow : Window
         detail.Text = status.Ready
             ? $"Model: {provider.ModelLabel} · {status.Summary}"
             : provider.Backend == "API" ? $"{status.Summary}. Ayarlar'dan API anahtarı ekle." : status.Summary + ".";
-        if (!status.Ready && provider.Backend != "API")
+        if (action is not null && !status.Ready && provider.Backend != "API")
         {
             action.Content = status.Action switch
             {
@@ -332,7 +338,7 @@ public partial class MainWindow : Window
             session.Messages.Add(new OrkMessage
             {
                 Author = ProviderIds.System, IsError = true, TurnId = turnId,
-                Text = "Açık bir yapay zekâ sağlayıcısı yok. Ayarlar'dan Claude veya GPT'yi etkinleştir."
+                Text = UiTexts.NoProviderMessage
             });
             SaveSessions();
             RenderAll();
@@ -382,7 +388,7 @@ public partial class MainWindow : Window
         var provider = _providers[providerId];
         var ws = session.GetWorkspace();
         return HistoryBuilder.BuildFor(providerId, session.Messages, session.Mode, _settings.MaxHistoryMessages,
-            ws, toolsSupported: provider.Backend != "API");
+            ws, toolsSupported: provider.Backend != "API", participants: _providers.Keys.ToList());
     }
 
     private OrkMessage NewReply(string providerId, string turnId, bool parallel)
@@ -480,6 +486,7 @@ public partial class MainWindow : Window
         ModeTekli.IsEnabled = ModeKarsilastir.IsEnabled = ModeOrkestra.IsEnabled = !sending;
         PrimaryClaude.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.Claude);
         PrimaryGpt.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.OpenAi);
+        PrimaryGemini.IsEnabled = !sending && _providers.ContainsKey(ProviderIds.Gemini);
         FolderButton.IsEnabled = AccessNone.IsEnabled = AccessRead.IsEnabled = AccessWrite.IsEnabled = InternetCheck.IsEnabled = !sending;
         if (!sending && StatusBarText.Text.EndsWith("yanıtlıyor…", StringComparison.Ordinal))
             StatusBarText.Text = "Hazır";
@@ -530,7 +537,8 @@ public partial class MainWindow : Window
     private void Primary_Checked(object sender, RoutedEventArgs e)
     {
         if (_syncingToolbar || _current is null) return;
-        _current.Primary = sender == PrimaryGpt ? ProviderIds.OpenAi : ProviderIds.Claude;
+        _current.Primary = sender == PrimaryGpt ? ProviderIds.OpenAi
+            : sender == PrimaryGemini ? ProviderIds.Gemini : ProviderIds.Claude;
         SaveSessions();
         UpdateToolbar();
     }
@@ -615,8 +623,7 @@ public partial class MainWindow : Window
             ? "Modellerin çalışacağı klasörü seç (abonelik/CLI modunda geçerli)"
             : _current.WorkFolder + "\n(değiştirmek için tıkla)";
 
-        var apiOnly = _providers.Count > 0 && _providers.Values.All(p => p.Backend == "API");
-        var anyApi = _providers.Values.Any(p => p.Backend == "API");
+        var apiIds = _providers.Values.Where(p => p.Backend == "API").Select(p => p.Id).ToList();
         if (!ws.HasAnyTool)
         {
             AccessDot.Fill = Palette.Off;
@@ -637,23 +644,26 @@ public partial class MainWindow : Window
         detail += "Yaptıkları her işlem cevap balonunda listelenir.";
         if (ws.HasFolder && _providers.TryGetValue(ProviderIds.OpenAi, out var gpt) && gpt is CodexCliProvider)
             detail += "\nGPT (Codex) dosyaları sandbox içinde komutla okur: klasör dışına yazamaz, ama klasör dışındaki dosyaları okuyabilir.";
-        if (apiOnly) detail += "\nUyarı: API modunda bu yetkiler uygulanmaz (yalnızca abonelik/CLI).";
-        else if (anyApi) detail += "\nAPI modundaki sağlayıcı bu yetkileri kullanmaz.";
+        detail += UiTexts.ApiAccessNote(_providers.Keys, apiIds);
         AccessDetail.Text = detail;
     }
 
     private void UpdateToolbar()
     {
         _syncingToolbar = true;
+        // Oturumun modeli Ayarlar'da kapalıysa açık olan ilk model seçili görünür.
+        var primary = UiTexts.EffectivePrimary(_current.Primary, _providers.Keys);
         try
         {
             ModeTekli.IsChecked = _current.Mode == ChatMode.Tekli;
             ModeKarsilastir.IsChecked = _current.Mode == ChatMode.Karsilastir;
             ModeOrkestra.IsChecked = _current.Mode == ChatMode.Orkestra;
-            PrimaryClaude.IsChecked = _current.Primary == ProviderIds.Claude;
-            PrimaryGpt.IsChecked = _current.Primary == ProviderIds.OpenAi;
+            PrimaryClaude.IsChecked = primary == ProviderIds.Claude;
+            PrimaryGpt.IsChecked = primary == ProviderIds.OpenAi;
+            PrimaryGemini.IsChecked = primary == ProviderIds.Gemini;
             PrimaryClaude.IsEnabled = _providers.ContainsKey(ProviderIds.Claude);
             PrimaryGpt.IsEnabled = _providers.ContainsKey(ProviderIds.OpenAi);
+            PrimaryGemini.IsEnabled = _providers.ContainsKey(ProviderIds.Gemini);
             AccessNone.IsChecked = _current.FolderAccess == FolderAccess.Yok;
             AccessRead.IsChecked = _current.FolderAccess == FolderAccess.Okuma;
             AccessWrite.IsChecked = _current.FolderAccess == FolderAccess.Yazma;
@@ -668,19 +678,15 @@ public partial class MainWindow : Window
         var showPrimary = _current.Mode != ChatMode.Karsilastir;
         var visibility = showPrimary ? Visibility.Visible : Visibility.Collapsed;
         PrimaryLabel.Visibility = PrimaryClaude.Visibility = PrimaryGpt.Visibility = visibility;
+        var gemini = _providers.ContainsKey(ProviderIds.Gemini);
+        PrimaryGemini.Visibility = gemini && showPrimary ? Visibility.Visible : Visibility.Collapsed;
+        PrimaryGpt.Margin = new Thickness(0, 0, gemini ? 6 : 0, 0);
         PrimaryLabel.Text = _current.Mode == ChatMode.Tekli ? "MODEL" : "İLK KONUŞAN";
 
-        var primaryName = ProviderIds.DisplayName(_current.Primary);
-        var otherName = _current.Primary == ProviderIds.Claude ? "GPT" : "Claude";
-        (ModeCardTitle.Text, ModeCardDetail.Text, SessionSubtitleText.Text) = _current.Mode switch
-        {
-            ChatMode.Tekli => ("Tekli", $"Mesajlar yalnızca {primaryName}'a gider. Sohbetin ortasında model değiştirebilirsin; geçmiş korunur.",
-                $"Tekli mod · {primaryName} yanıtlıyor"),
-            ChatMode.Karsilastir => ("Karşılaştır", "Aynı mesaj iki modele paralel gider, cevaplar yan yana görünür. Token kullanımı yaklaşık 2 katıdır.",
-                "Karşılaştır modu · iki model paralel yanıtlıyor"),
-            _ => ("Orkestra", $"Önce {primaryName} yanıtlar, ardından {otherName} onun cevabını görüp ekler veya düzeltir.",
-                $"Orkestra modu · {primaryName} → {otherName}")
-        };
+        (ModeCardTitle.Text, ModeCardDetail.Text, SessionSubtitleText.Text) =
+            UiTexts.Mode(_current.Mode, _current.Primary, _providers.Keys);
+        ModeKarsilastir.ToolTip = UiTexts.CompareToolTip(_providers.Keys);
+        ModeOrkestra.ToolTip = UiTexts.OrchestraToolTip(_providers.Keys);
         TopModeText.Text = ModeCardTitle.Text.ToUpper(new CultureInfo("tr-TR"));
     }
 
@@ -704,7 +710,7 @@ public partial class MainWindow : Window
             ChatMessages.Children.Add(new TextBlock
             {
                 Text = "Yeni sohbet hazır. Mesajını yaz; mod ve ilk konuşan modeli aşağıdan seçebilirsin.\n" +
-                       "Mesaja @claude, @gpt veya @ikisi yazarak tek seferlik yönlendirme yapabilirsin.",
+                       $"Mesaja {UiTexts.Mentions(_providers.Keys, " veya ")} yazarak tek seferlik yönlendirme yapabilirsin.",
                 Foreground = Palette.Muted,
                 FontSize = 13,
                 TextWrapping = TextWrapping.Wrap,
@@ -733,6 +739,14 @@ public partial class MainWindow : Window
                     grid.Children.Add(bubble);
                     _bubbles[group[c]] = bubble;
                 }
+                if (group.Count > 2)
+                {
+                    ArrangeParallel(grid, ChatMessages.ActualWidth);
+                    grid.SizeChanged += (_, e) =>
+                    {
+                        if (e.WidthChanged) ArrangeParallel(grid, e.NewSize.Width);
+                    };
+                }
                 ChatMessages.Children.Add(grid);
             }
             else
@@ -744,6 +758,30 @@ public partial class MainWindow : Window
         }
 
         ChatScrollViewer.ScrollToEnd();
+    }
+
+    /// <summary>Paralel cevaplar dar alanda alt alta, yeterli alanda yan yana dizilir.</summary>
+    private static void ArrangeParallel(Grid grid, double width)
+    {
+        var count = grid.Children.Count;
+        var stack = UiTexts.StackParallel(width, count);
+        if (stack == (grid.RowDefinitions.Count > 0)) return;
+
+        grid.ColumnDefinitions.Clear();
+        grid.RowDefinitions.Clear();
+        const double half = UiTexts.ParallelColumnGap / 2;
+        for (var i = 0; i < count; i++)
+        {
+            if (stack) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            else grid.ColumnDefinitions.Add(new ColumnDefinition());
+
+            var bubble = (FrameworkElement)grid.Children[i];
+            Grid.SetRow(bubble, stack ? i : 0);
+            Grid.SetColumn(bubble, stack ? 0 : i);
+            bubble.Margin = stack
+                ? new Thickness(0, i == 0 ? 0 : UiTexts.ParallelColumnGap, 0, 0)
+                : new Thickness(i == 0 ? 0 : half, 0, i == count - 1 ? 0 : half, 0);
+        }
     }
 
     private void RenderSessionList()
@@ -778,19 +816,7 @@ public partial class MainWindow : Window
         var cost = month.Sum(m => m.CostUsd ?? 0);
         MonthCostText.Text = cost.ToString("$0.00", CultureInfo.InvariantCulture);
 
-        string Line(string id)
-        {
-            var list = month.Where(m => m.Author == id).ToList();
-            if (list.Count == 0) return $"{ProviderIds.DisplayName(id)}: henüz yanıt yok";
-            var tokens = list.Sum(m => (m.InputTokens ?? 0) + (m.OutputTokens ?? 0));
-            var c = list.Sum(m => m.CostUsd ?? 0);
-            var costText = list.Any(m => m.CostUsd is not null) ? " · " + c.ToString("$0.00", CultureInfo.InvariantCulture) : "";
-            return $"{ProviderIds.DisplayName(id)}: {list.Count} yanıt · {MessageBubble.FormatTokens(tokens)} token{costText}";
-        }
-
-        MonthDetailText.Text = $"{Line(ProviderIds.Claude)}\n{Line(ProviderIds.OpenAi)}\n" +
-                               "Bu tutar senden çekilmez: istekler API'den yapılsaydı ne tutacağını gösterir (Claude CLI bildirir). " +
-                               "Abonelikte Claude'un aylık programatik kullanım kredisinden düşer; Codex maliyet bildirmez.";
+        MonthDetailText.Text = UiTexts.MonthDetail(month, _providers.ContainsKey(ProviderIds.Gemini));
     }
 
     private void SaveSessions()

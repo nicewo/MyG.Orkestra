@@ -384,6 +384,7 @@
                             <TextBlock x:Name="PrimaryLabel" Text="İLK KONUŞAN" Foreground="#777984" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
                             <RadioButton x:Name="PrimaryClaude" Content="Claude" GroupName="Primary" Style="{StaticResource ChipRadio}" Checked="Primary_Checked"/>
                             <RadioButton x:Name="PrimaryGpt" Content="GPT" GroupName="Primary" Style="{StaticResource ChipRadio}" Checked="Primary_Checked" Margin="0"/>
+                            <RadioButton x:Name="PrimaryGemini" Content="Gemini" GroupName="Primary" Style="{StaticResource ChipRadio}" Checked="Primary_Checked" Margin="0" Visibility="Collapsed"/>
                         </StackPanel>
                     </Grid>
                     <Grid Margin="0,0,0,9">
@@ -427,7 +428,7 @@
                             </Button>
                         </Grid>
                     </Border>
-                    <TextBlock Text="Enter: gönder  ·  Shift+Enter: yeni satır  ·  @claude, @gpt, @ikisi: mesajı belirli modele yönlendir" Foreground="#777984" FontSize="10" Margin="5,8,0,0"/>
+                    <TextBlock x:Name="InputHintText" Text="Enter: gönder  ·  Shift+Enter: yeni satır  ·  @claude, @gpt, @ikisi: mesajı belirli modele yönlendir" Foreground="#777984" FontSize="10" Margin="5,8,0,0"/>
                 </StackPanel>
             </Grid>
 
@@ -468,6 +469,17 @@
                                 <TextBlock x:Name="GptDetailText" Text="Kontrol ediliyor…" Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="15,6,0,0"/>
                                 <Button x:Name="GptActionButton" Visibility="Collapsed" Style="{StaticResource GoldButton}" Padding="10,5" FontSize="11"
                                         Margin="15,9,0,0" HorizontalAlignment="Left" Click="ProviderAction_Click"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="GeminiCard" Style="{StaticResource CardBorder}" Padding="12" Margin="0,8,0,0" Visibility="Collapsed">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Ellipse x:Name="GeminiDot" Width="7" Height="7" Fill="#555660" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="1" Text="Gemini" VerticalAlignment="Center" FontSize="12"/>
+                                    <TextBlock x:Name="GeminiBackendText" Grid.Column="2" Text="" Foreground="#92939F" FontSize="9" VerticalAlignment="Center"/>
+                                </Grid>
+                                <TextBlock x:Name="GeminiDetailText" Text="Kontrol ediliyor…" Foreground="#92939F" FontSize="10" TextWrapping="Wrap" Margin="15,6,0,0"/>
                             </StackPanel>
                         </Border>
 
